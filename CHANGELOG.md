@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3 - 2026-12-09
+
+### Security
+- Upgrade `next` and `eslint-config-next` from `16.2.7` to `16.5.1` to address published security advisories.
+
 ## 0.8.2 - 2026-11-05
 
 ### Changed
