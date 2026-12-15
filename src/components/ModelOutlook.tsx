@@ -11,7 +11,7 @@ export default function ModelOutlook({ score, jev, language }: {
   return (
     <div className="model-outlook">
       <p><span>{[label, score.opportunity?.horizon].filter(Boolean).join(" · ")} · </span><strong>{score.outlookText ?? "—"}</strong></p>
-      {jev ? <p className="decision-secondary">{distributionLabel}：{jev.outlook.map(part => `${part.label} ${part.percent}%`).join(" · ")}</p>
+      {jev?.outlook.length ? <p className="decision-secondary">{distributionLabel}：{jev.outlook.map(part => `${part.label} ${part.percent}%`).join(" · ")}</p>
         : null}
       {!jev && score.confidenceText ? <p className="decision-secondary">{note} {score.confidenceText}</p> : null}
       {jev?.conflictText && <p className="decision-secondary">{jev.conflictLabel} {jev.conflictText}</p>}

@@ -1,6 +1,6 @@
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
-export const ANALYSIS_CACHE_VERSION = 7;
+export const ANALYSIS_CACHE_VERSION = 8;
 export const ACTIVE_MARKET_ANALYSIS_MAX_AGE_MS = 10 * 60 * 1000;
 export const MARKET_DATA_CACHE_MAX_RETENTION_MS = 4 * 24 * 60 * 60 * 1000;
 
@@ -35,6 +35,25 @@ const MARKET_SESSIONS = {
 } as const satisfies Record<string, MarketSessionDefinition>;
 
 const marketDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+// Annual exchange notices: SSE, HKEX CT/075/25, JPX and NYSE. Unknown years use weekdays.
+const closures = new Map<MarketSessionDefinition, Set<string>>([
+  [MARKET_SESSIONS.cn, new Set("0101 0102 0216 0217 0218 0219 0220 0223 0406 0501 0504 0505 0619 0925 1001 1002 1005 1006 1007".split(" "))],
+  [MARKET_SESSIONS.hk, new Set("0101 0217 0218 0219 0403 0406 0407 0501 0525 0619 0701 1001 1019 1225".split(" "))],
+  [MARKET_SESSIONS.jp, new Set("0101 0102 0112 0211 0223 0320 0429 0504 0505 0506 0720 0811 0921 0922 0923 1012 1103 1123 1231".split(" "))],
+  [MARKET_SESSIONS.us, new Set("0101 0119 0216 0403 0525 0619 0703 0907 1126 1225".split(" "))],
+]);
+
+function sessionsOn(market: MarketSessionDefinition, date: string): MarketSessionDefinition["sessions"] {
+  const day = new Date(date + "T00:00:00Z").getUTCDay();
+  if (day === 0 || day === 6 || date.endsWith("-01-01")) return [];
+  if (!date.startsWith("2026-")) return market.sessions;
+  const md = date.slice(5).replace("-", "");
+  if (closures.get(market)?.has(md)) return [];
+  if (market === MARKET_SESSIONS.hk && ["0216", "1224", "1231"].includes(md)) return [[570, 730]];
+  if (market === MARKET_SESSIONS.us && ["1127", "1224"].includes(md)) return [[570, 780]];
+  return market.sessions;
+}
 
 function getMarketSession(symbol: string): MarketSessionDefinition {
   const clean = symbol.trim().toUpperCase();
@@ -77,9 +96,19 @@ export function getMarketDateParts(symbol: string, timestamp: number): MarketDat
   };
 }
 
-export function getMarketCloseMinute(symbol: string): number {
-  const sessions = getMarketSession(symbol).sessions;
+export function getMarketCloseMinute(symbol: string, date?: string): number {
+  const market = getMarketSession(symbol);
+  const sessions = date ? sessionsOn(market, date) : market.sessions;
   return sessions.reduce((latest, [, endMinute]) => Math.max(latest, endMinute), 0);
+}
+
+export function hasLaterSessionThisWeek(symbol: string, date: string): boolean {
+  const cursor = new Date(date + "T00:00:00Z");
+  while (cursor.getUTCDay() >= 1 && cursor.getUTCDay() < 5) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    if (getMarketCloseMinute(symbol, cursor.toISOString().slice(0, 10)) > 0) return true;
+  }
+  return false;
 }
 
 export function isMarketTrading(symbol: string, timestamp = Date.now()): boolean {
@@ -87,7 +116,7 @@ export function isMarketTrading(symbol: string, timestamp = Date.now()): boolean
   const parts = getMarketDateParts(symbol, timestamp);
   if (!parts || parts.weekday === "Sat" || parts.weekday === "Sun") return false;
 
-  return market.sessions.some(([startMinute, endMinute]) => (
+  return sessionsOn(market, parts.dateKey).some(([startMinute, endMinute]) => (
     parts.minuteOfDay >= startMinute && parts.minuteOfDay < endMinute
   ));
 }
@@ -127,7 +156,8 @@ export function isMarketDataCacheReusable(
   if (!cached || !now) return false;
 
   const sameDate = cached.dateKey === now.dateKey;
-  const activeSession = market.sessions.find(([startMinute, endMinute]) => (
+  const sessions = sessionsOn(market, now.dateKey);
+  const activeSession = sessions.find(([startMinute, endMinute]) => (
     now.minuteOfDay >= startMinute && now.minuteOfDay < endMinute
   ));
   if (activeSession && now.weekday !== "Sat" && now.weekday !== "Sun") {
@@ -136,13 +166,7 @@ export function isMarketDataCacheReusable(
       && age <= ACTIVE_MARKET_ANALYSIS_MAX_AGE_MS;
   }
 
-  const marketClose = getMarketCloseMinute(symbol);
-  const cachedOnWeekend = cached.weekday === "Sat" || cached.weekday === "Sun";
-  const cacheRepresentsClosedMarket = cachedOnWeekend || cached.minuteOfDay >= marketClose;
-  const nowOnWeekend = now.weekday === "Sat" || now.weekday === "Sun";
-  if (nowOnWeekend) return cacheRepresentsClosedMarket;
-
-  const completedSessionEnds = market.sessions
+  const completedSessionEnds = sessions
     .map(([, endMinute]) => endMinute)
     .filter((endMinute) => endMinute <= now.minuteOfDay);
   if (completedSessionEnds.length > 0) {
@@ -151,8 +175,17 @@ export function isMarketDataCacheReusable(
     return cached.minuteOfDay >= latestSessionEnd;
   }
 
-  // Before the first session, the previous close remains valid until trading starts.
-  return sameDate || cacheRepresentsClosedMarket;
+  // Compare exchange-local calendar dates, including weekends across DST changes.
+  const previous = new Date(now.dateKey + "T00:00:00Z");
+  let previousSessions;
+  do {
+    previous.setUTCDate(previous.getUTCDate() - 1);
+    previousSessions = sessionsOn(market, previous.toISOString().slice(0, 10));
+  } while (!previousSessions.length);
+  const marketClose = previousSessions[previousSessions.length - 1][1];
+  const closeDate = previous.toISOString().slice(0, 10);
+  return cached.dateKey > closeDate ||
+    (cached.dateKey === closeDate && cached.minuteOfDay >= marketClose);
 }
 
 export function isAnalysisCacheLanguageCompatible(

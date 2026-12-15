@@ -61,6 +61,8 @@ export function buildJevReportPrompt(input: JevReportPromptInput): string {
     currencySymbol: input.currencySymbol,
     immutableDecision: {
       ...decision,
+      outlookProbabilities: Object.values(decision.outlookProbabilities).some(p => p > 0)
+        ? decision.outlookProbabilities : undefined,
       consistencyAdjustments: adjustments,
     },
     immutableFacts: {

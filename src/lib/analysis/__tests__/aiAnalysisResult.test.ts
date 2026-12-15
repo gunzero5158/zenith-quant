@@ -97,6 +97,15 @@ function validResult() {
 }
 
 describe("AI report fact and consistency validation", () => {
+  it("rejects confirmed signals paired with waiting or another active side", () => {
+    const value = validResult();
+    value.scoreAssessment.activeSetup = "none";
+    value.strategyAdvice.leftEntry.action = "wait";
+    expect(() => validateAiAnalysisResult(value, snapshot)).toThrow(/triggered side/);
+    const both = validResult();
+    both.scoreAssessment.rightStatus = "triggered";
+    expect(() => validateAiAnalysisResult(both, snapshot)).toThrow(/triggered side/);
+  });
   it("preserves a modest-payoff probe through validation and presentation", () => {
     const value = validResult();
     value.scoreAssessment.riskPlan = { stop: 260.59, target: 282.14 };

@@ -30,7 +30,8 @@ export function opportunityPresentation(assessment: Pick<EntryAssessment | AiEnt
   const opportunity = assessment.opportunity;
   const trend = assessment.currentTrend;
   const plan = opportunity?.plan;
-  const modelDecision = assessment.source === "ai";
+  const modelDecision = assessment.source === "ai" ||
+    ("decisionSource" in assessment && assessment.decisionSource === "model");
   const copy = language === "en" ? {
     pending: "Observation only — no entry authorized", ready: "Confirmed entry conditions",
     conflict: "Confirmation lies beyond the first obstacle or viable entry range. Reassess after the price structure changes.",

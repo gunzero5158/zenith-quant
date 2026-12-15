@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.4 - 2026-12-15
+
+- Separate rule baselines from model decisions in new validation records. Check confirmed sides against actions and preserve model payoff judgments in simulations.
+- Hide empty Jev distributions. Label unconfirmed recent lows and older support references separately.
+- Expire stale reports across market sessions, model changes and provider failures. Include 2026 exchange closures and shortened sessions.
+- Start A-share analysis without a blocking browser quote request. Retain secondary quote sources on the server.
+
 ## 0.8.3 - 2026-12-09
 
 ### Security

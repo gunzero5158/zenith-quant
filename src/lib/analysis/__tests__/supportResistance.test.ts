@@ -14,6 +14,14 @@ function candle(index: number, close: number, volume: number): Candle {
 }
 
 describe("volume profile structure", () => {
+  it("keeps tentative and older lows out of confirmed support", () => {
+    const bars = Array.from({length:150}, (_, i) => candle(i, i === 10 ? 80 : 110, 1000));
+    bars[149] = candle(149, 99, 1000);
+    const sr = calculateSupportResistance(bars, 99, 110, 110, 115, 95);
+    expect(sr.horizontalSupports).toEqual([]);
+    expect(sr.pendingLow).toBe(98);
+    expect(sr.historicalSupport).toBe(79);
+  });
   it("exposes value-area position, overhead supply, and a volume-confirmed breakout", () => {
     const candles = Array.from({ length: 29 }, (_, index) => candle(index, 100, 1_000));
     candles.push(candle(29, 105, 2_000));

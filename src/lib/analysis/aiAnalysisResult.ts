@@ -264,6 +264,10 @@ function validateDecisionConsistency(
     throw new Error("strategyAdvice.rightAdd add_on_retest requires activeSetup=right");
   }
 
+  if ((assessment.leftStatus === "triggered" && assessment.activeSetup !== "left")
+    || (assessment.rightStatus === "triggered" && assessment.activeSetup !== "right")) {
+    throw new Error("A triggered side must match activeSetup and its entry action. Use watch when waiting.");
+  }
   const actionableEntry = strategy.leftEntry.action === "probe"
     || strategy.rightAdd.action === "add_on_retest";
   if (actionableEntry && (assessment.riskPlan.stop === undefined || assessment.riskPlan.target === undefined)) {
@@ -333,7 +337,7 @@ export function validateAiAnalysisResult(
     const modelPlan: CandidateTradePlan | undefined = kind ? {
       id: selected?.id ?? `model:${kind}`, kind, side: kind === "breakout" ? "right" : "left", horizon,
       generatedAt: snapshot.dataQuality.asOf, anchorKnownAt: snapshot.dataQuality.latestDailyDate ?? snapshot.dataQuality.asOf,
-      entry: snapshot.price, ...assessment.riskPlan,
+      entry: snapshot.price, ...assessment.riskPlan, origin: "model",
       priceConfirmed: (kind === "breakout" ? assessment.rightStatus : assessment.leftStatus) === "triggered",
       stopTrigger: record(result.strategyAdvice, "strategyAdvice").exitStop
         ? oneOf(record(record(result.strategyAdvice, "strategyAdvice").exitStop, "exitStop").trigger, "exitStop.trigger", ["close", "intraday"]) : "close",

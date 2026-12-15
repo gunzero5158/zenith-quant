@@ -24,6 +24,7 @@ export interface EntryDimensions {
 }
 
 export interface EntryAssessment {
+  decisionSource?: "model";
   decisionVersion?: string;
   opportunity?: OpportunityAssessment;
   opportunities?: OpportunityAssessment[];

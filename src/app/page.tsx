@@ -25,7 +25,6 @@ import {
   ANALYSIS_CACHE_VERSION,
   isAnalysisCacheCompatible,
   isAnalysisCacheReusableByTime,
-  isAShareSymbol,
 } from "@/lib/analysis/analysisCache";
 import { DataQuality, ScenarioStatus } from "@/lib/analysis/evidence";
 import { buildEntryScorePresentation, buildJevScorePresentation } from "@/lib/analysis/presentation";
@@ -105,6 +104,7 @@ interface StockAnalysisData {
 }
 
 interface AnalysisCacheEntry {
+  modelKey: string;
   version: number;
   timestamp: number;
   language: EffectiveLanguage;
@@ -492,7 +492,9 @@ export default function Home() {
     const config = overrideConfig ?? llmConfig;
     const jev = overrideJevConfig ?? jevConfig;
     const requestLang = resolveEffectiveLanguage(appLanguage);
-    const requestKey = `${analysisMode}:${requestedSymbol}:${requestLang}`;
+    const modelKey = JSON.stringify([config.provider, config.modelName, config.baseUrl, !!config.apiKey,
+      ...(analysisMode === "jev-ai" ? [jev.modelName, jev.baseUrl, !!jev.apiKey] : [])]);
+    const requestKey = `${analysisMode}:${requestedSymbol}:${requestLang}:${modelKey}`;
     if (!isForce && analyzeRequestKeyRef.current === requestKey && analyzeAbortRef.current
       && !analyzeAbortRef.current.signal.aborted) return;
     currentRequestSymbolRef.current = requestedSymbol;
@@ -508,12 +510,13 @@ export default function Home() {
           const cachedData = cachedObj.data;
           const nowTimestamp = Date.now();
 
-          if (cachedData.isMock) {
+          if (cachedData.isMock || cachedObj.modelKey !== modelKey ||
+              (!cachedData.isLLMUsed && (config.apiKey || !useFallback))) {
             removeAnalysisCache(requestedSymbol, analysisMode);
           } else {
             const canReuseCache = isAnalysisCacheReusableByTime(
               requestedSymbol,
-              cachedObj.timestamp,
+              Date.parse(cachedData.dataQuality?.asOf ?? "") || cachedObj.timestamp,
               nowTimestamp
             );
 
@@ -561,25 +564,6 @@ export default function Home() {
     const requestT = TRANSLATIONS[requestLang];
 
     try {
-      let quoteSnapshot: { symbol: string; price: number; change: number } | undefined;
-      if (isAShareSymbol(requestedSymbol)) {
-        const latestQuotes = await fetchQuoteMap(requestedSymbol, controller.signal);
-        if (analyzeAbortRef.current !== controller || currentRequestSymbolRef.current !== requestedSymbol) return;
-
-        const latestQuote = latestQuotes[requestedSymbol.toUpperCase()];
-        if (latestQuote && !latestQuote.isMock) {
-          quoteSnapshot = {
-            symbol: requestedSymbol.toUpperCase(),
-            price: latestQuote.price,
-            change: latestQuote.change,
-          };
-          setWatchlistQuotes((previous) => {
-            const updated = { ...previous, [requestedSymbol]: latestQuote };
-            persistWatchlistQuotes(updated);
-            return updated;
-          });
-        }
-      }
 
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -590,7 +574,7 @@ export default function Home() {
           jevConfig: analysisMode === "jev-ai" && jev.apiKey ? jev : undefined,
           language: requestLang,
           useFallback,
-          quoteSnapshot,
+          refreshMarketData: isForce,
           analysisMode,
         }),
         signal: controller.signal,
@@ -626,8 +610,11 @@ export default function Home() {
         saveValidationRecords(mergeValidationRecords(loadValidationRecords(), validationRecords));
       }
 
-      if (!data.isMock) {
+      if (data.isMock || (!data.isLLMUsed && config.apiKey)) {
+        removeAnalysisCache(resolvedSymbol, analysisMode);
+      } else {
         writeAnalysisCache(resolvedSymbol, analysisMode, {
+          modelKey,
           version: ANALYSIS_CACHE_VERSION,
           timestamp: analyzedAt,
           language: requestLang,
@@ -786,10 +773,8 @@ export default function Home() {
   };
 
   const handleSaveSettings = (newConfig: LLMConfig, newJevConfig: JevConfig) => {
-    const prevConfigStr = localStorage.getItem("llmConfig");
-    const prevApiKey = prevConfigStr ? JSON.parse(prevConfigStr).apiKey : "";
-    const prevJevConfigStr = localStorage.getItem("jevConfig");
-    const prevJevApiKey = prevJevConfigStr ? JSON.parse(prevJevConfigStr).apiKey : "";
+    const modelChanged = llmConfig.apiKey !== newConfig.apiKey || llmConfig.provider !== newConfig.provider
+      || llmConfig.modelName !== newConfig.modelName || llmConfig.baseUrl !== newConfig.baseUrl;
     // The state default is `true` and the loader only flips it off for the
     // literal "false", so a missing key must also be treated as `true`.
     const prevFallback = localStorage.getItem("zenith_use_fallback") !== "false";
@@ -802,8 +787,9 @@ export default function Home() {
     setJevConfig(newJevConfig);
     setIsSettingsOpen(false);
 
-    const jevKeyChanged = analysisMode === "jev-ai" && prevJevApiKey !== newJevConfig.apiKey;
-    if (activeSymbol && (prevApiKey !== newConfig.apiKey || prevFallback !== useFallback || jevKeyChanged)) {
+    const jevChanged = analysisMode === "jev-ai" && (jevConfig.apiKey !== newJevConfig.apiKey
+      || jevConfig.modelName !== newJevConfig.modelName || jevConfig.baseUrl !== newJevConfig.baseUrl);
+    if (activeSymbol && (modelChanged || prevFallback !== useFallback || jevChanged)) {
       fetchActiveStockData(true, newConfig, newJevConfig);
     }
   };
@@ -830,6 +816,12 @@ export default function Home() {
     );
   };
 
+  const sr = stockData?.sr;
+  const reference = sr?.horizontalSupports[0] ?? sr?.pendingLow ?? sr?.historicalSupport;
+  const supportLabel = sr?.horizontalSupports[0] ? t.supportLabel
+    : sr?.pendingLow ? (effectiveLang === "en" ? "Recent low · unconfirmed" : effectiveLang === "ja" ? "直近安値・未確認" : "近期低点 · 待确认")
+    : sr?.historicalSupport ? (effectiveLang === "en" ? "Historical support" : effectiveLang === "ja" ? "過去の支持線" : "历史支撑")
+    : t.supportLabel;
   const scorePresentation = stockData?.entryAssessment
     ? buildEntryScorePresentation(stockData.entryAssessment, effectiveLang, stockData.dataQuality)
     : undefined;
@@ -1205,11 +1197,13 @@ export default function Home() {
                   )}
 
                   <div className="decision-card">
-                    <span style={styles.statLabel}>{t.supportLabel}</span>
+                      <span style={styles.statLabel}>{supportLabel}</span>
                     <span style={{ ...styles.statValue, color: "#089981" }}>
-                      {stockData.sr.horizontalSupports[0] ? `${stockData.currencySymbol || getMarketCurrencySymbol(stockData.symbol || activeSymbol)}${stockData.sr.horizontalSupports[0].toFixed(2)}` : (effectiveLang === "en" ? "Not identified" : effectiveLang === "ja" ? "未検出" : "未识别")}
+                      {reference ? `${stockData.currencySymbol || getMarketCurrencySymbol(stockData.symbol || activeSymbol)}${reference.toFixed(reference < 10 ? 3 : 2)}` : (effectiveLang === "en" ? "Unconfirmed" : effectiveLang === "ja" ? "未確認" : "尚未确认")}
                     </span>
-                    <span className="decision-secondary">{effectiveLang === "en" ? "Horizontal levels only" : effectiveLang === "ja" ? "水平支持線のみ" : "仅指水平支撑，不含均线与筹码区"}</span>
+                  <span className="decision-secondary">{!sr?.horizontalSupports.length
+                    ? (effectiveLang === "en" ? "No confirmed recent support" : effectiveLang === "ja" ? "直近の水平支持線は未確認" : "近期水平支撑尚未确认")
+                    : (effectiveLang === "en" ? "Horizontal levels only" : effectiveLang === "ja" ? "水平支持線のみ" : "仅指水平支撑，不含均线与筹码区")}</span>
                   </div>
 
                   <div className="decision-card">

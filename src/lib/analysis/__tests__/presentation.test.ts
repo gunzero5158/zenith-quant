@@ -87,6 +87,9 @@ describe("entry score presentation", () => {
 });
 
 describe("Jev score presentation", () => {
+  it("never assigns the rounding remainder to a missing distribution", () => {
+    expect(buildJevScorePresentation({outlookProbabilities: {bullish:0, neutral:0, bearish:0}}, "en").outlook).toEqual([]);
+  });
   it("shows outlook probabilities that sum to 100 with the stage and conflict probability", () => {
     const view = buildJevScorePresentation({
       outlookProbabilities: { bullish: 0.335, neutral: 0.335, bearish: 0.33 },

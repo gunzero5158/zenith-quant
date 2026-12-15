@@ -183,15 +183,15 @@ export function buildJevScorePresentation(
   const labels = JEV_LABELS[normalized];
   const keys = ["bullish", "neutral", "bearish"] as const;
   const raw = keys.map((key) => Math.max(0, decision.outlookProbabilities?.[key] ?? 0));
-  const total = raw.reduce((sum, value) => sum + value, 0) || 1;
-  const percents = raw.map((value) => Math.round((value / total) * 100));
+  const total = raw.reduce((sum, value) => sum + value, 0);
+  const percents = total > 0 && Number.isFinite(total) ? raw.map((value) => Math.round((value / total) * 100)) : [];
   // Rounding can leave the three parts at 99 or 101; settle the difference on the largest part.
-  percents[percents.indexOf(Math.max(...percents))] += 100 - percents.reduce((sum, value) => sum + value, 0);
+  if (percents.length) percents[percents.indexOf(Math.max(...percents))] += 100 - percents.reduce((sum, value) => sum + value, 0);
   const stageText = decision.setupStage ? labels.stages[decision.setupStage] : undefined;
 
   return {
     finalLabel: labels.score,
-    outlook: keys.map((key, index) => ({ key, label: LABELS[normalized].outlooks[key], percent: percents[index] })),
+    outlook: percents.map((percent, index) => ({ key: keys[index], label: LABELS[normalized].outlooks[keys[index]], percent })),
     stageLabel: stageText ? labels.stage : undefined,
     stageText,
     ...(decision.disagreement ? {

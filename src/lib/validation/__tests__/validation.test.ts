@@ -41,6 +41,12 @@ function analysis(overrides: Partial<AnalysisLike> = {}): AnalysisLike {
 }
 
 describe("validation records", () => {
+  it("keeps the rule baseline independent of model execution", () => {
+    const [rule, reviewed] = recordsFromAnalysis(analysis({analysisMode:"rule-ai"}), 1);
+    expect(rule).toMatchObject({score:2.4, activeSetup:"none", leftStatus:"watch"});
+    expect(rule.stop).toBeUndefined();
+    expect(reviewed).toMatchObject({activeSetup:"right", stop:96, target:108});
+  });
   it("logs the mode that ran together with the free rule baseline", () => {
     const records = recordsFromAnalysis(analysis(), 1, "custom/model");
     expect(records.map((record) => record.track)).toEqual(["rule", "jev-ai"]);

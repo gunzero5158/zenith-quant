@@ -16,6 +16,12 @@ const run = (bars: ExecutionBar[], overrides: Partial<CandidateTradePlan> = {}, 
   evaluateTrade({ ...plan, ...overrides }, true, true, bars, execution);
 
 describe("frozen next-open trade validation", () => {
+  it("preserves a model probe below the local payoff cutoff but skips invalid gaps", () => {
+    const probe = {origin:"model" as const, target:104, maxEntry:100};
+    expect(run([bar()], probe).status).toBe("open");
+    expect(run([bar(105,106,101,102)], probe).status).toBe("skipped");
+    expect(run([bar(95,102,94,101)], probe).status).toBe("skipped");
+  });
   it("does not treat a watch plan as a filled trade", () => {
     expect(evaluateTrade(plan, false, true, [bar()], policy).status).toBe("not_triggered");
   });

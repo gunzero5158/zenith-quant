@@ -184,6 +184,15 @@ describe("market-aware analysis cache policy", () => {
 });
 
 describe("market-data cache policy", () => {
+  it("expires a Friday close after the next trading day and handles holidays and early closes", () => {
+    const friday = beijingTime("2026-12-11T15:05:00");
+    expect(isMarketDataCacheReusable("688048.SS", friday, beijingTime("2026-12-15T09:00:00"))).toBe(false);
+    expect(isMarketDataCacheReusable("688048.SS", beijingTime("2026-12-10T15:05:00"), beijingTime("2026-12-12T09:00:00"))).toBe(false);
+    expect(isMarketTrading("688048.SS", beijingTime("2026-10-05T10:00:00"))).toBe(false);
+    expect(isMarketTrading("7203.T", beijingTime("2026-12-31T09:00:00"))).toBe(false);
+    expect(isMarketTrading("0981.HK", beijingTime("2026-12-24T13:30:00"))).toBe(false);
+    expect(isMarketDataCacheReusable("APP", Date.parse("2026-12-24T18:01Z"), Date.parse("2026-12-25T16:00Z"))).toBe(true);
+  });
   it("reuses active-session data for ten minutes but not data from before the session", () => {
     const now = Date.parse("2026-07-30T14:00:00.000Z");
     expect(isMarketDataCacheReusable("AAPL", now - ACTIVE_MARKET_ANALYSIS_MAX_AGE_MS, now)).toBe(true);

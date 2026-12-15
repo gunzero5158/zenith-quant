@@ -685,6 +685,9 @@ type AnalysisLanguage = "zh-CN" | "zh-TW" | "en" | "ja";
 export function jevConfidenceReason(decision: JevDecision, language: AnalysisLanguage): string {
   const pct = (value: number) => `${Math.round(value * 100)}%`;
   const p = decision.outlookProbabilities;
+  if (!(p.bullish + p.neutral + p.bearish > 0)) {
+    return language === "en" ? "Direction distribution unavailable." : language === "ja" ? "方向分布なし。" : "未提供有效方向分布。";
+  }
   const d = decision.disagreement;
   if (language === "en") {
     const level = { low: "low", medium: "moderate", high: "high" }[d.level];

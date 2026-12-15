@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash, randomUUID } from "node:crypto";
 import YahooFinance from "yahoo-finance2";
+import { fetchSingleQuote } from "@/lib/analysis/quoteService";
 import { Candle, IchimokuResult } from "@/lib/analysis/indicators";
 import { VolumeAnalysisResult } from "@/lib/analysis/volumeForce";
 import { SupportResistanceResult } from "@/lib/analysis/supportResistance";
@@ -554,7 +555,8 @@ export async function POST(request: Request) {
     let techData: CacheEntry["data"];
 
     // Trading data expires after ten minutes during a session and at the next session boundary while closed.
-    if (techCache[cacheKey] && !isMarketDataCacheReusable(cleanSymbol, techCache[cacheKey].timestamp, now)) {
+    if (techCache[cacheKey] && (body.refreshMarketData === true ||
+      !isMarketDataCacheReusable(cleanSymbol, techCache[cacheKey].timestamp, now))) {
       delete techCache[cacheKey];
     }
     if (
@@ -588,7 +590,13 @@ export async function POST(request: Request) {
         let isMock = false;
         let dataSource: 'yahoo' | 'yahoo-chart' | 'eastmoney' | 'tonghuashun' | 'kabutan' | 'tencent' | 'twelve-data' | 'fmp' | 'provider' | 'mock' = 'yahoo';
         const realtimeQuotePromise = isAShareRequest
-          ? fetchAShareRealtimeQuote(cleanSymbol)
+          ? fetchAShareRealtimeQuote(cleanSymbol).catch(() => null).then(async quote => {
+              if (quote || analysisQuoteSnapshot) return quote;
+              // Preserve the quotes endpoint's secondary sources without a browser round trip.
+              const backup = await fetchSingleQuote(cleanSymbol).catch(() => null);
+              return backup ? applyAnalysisQuoteSnapshot(null, { symbol: cleanSymbol,
+                price: backup.price, change: backup.change }, getShanghaiDateKey(now)) : null;
+            })
           : Promise.resolve(null);
 
         const marketData = await fetchMarketDataByPriority(cleanSymbol);
@@ -681,7 +689,7 @@ export async function POST(request: Request) {
           if (!freshData.isMock) {
             pruneTechCache(Date.now());
             techCache[cacheKey] = {
-              timestamp: Date.now(),
+              timestamp: now,
               data: freshData,
             };
           }
@@ -910,6 +918,9 @@ export async function POST(request: Request) {
         const ai = result.ai.scoreAssessment;
         finalAssessment = {
           ...techData.entryAssessment,
+          decisionSource: "model", activeSetup: ai.activeSetup, riskPlan: ai.riskPlan,
+          opportunities: ai.opportunity ? [ai.opportunity] : [],
+          reasons: ai.reasons.map(reason => reason.text),
           currentTrend: ai.currentTrend, forecast: ai.forecast, opportunity: ai.opportunity,
           leftStatus: ai.leftStatus, rightStatus: ai.rightStatus,
           aiAdjustment: aiScoreReview.appliedAdjustment, aiOutlook: ai.outlook,
@@ -977,6 +988,7 @@ export async function POST(request: Request) {
       changePercent: techData.changePercent,
       score: responseScore,
       entryAssessment: finalAssessment,
+      ruleBaseline: techData.entryAssessment,
       strategyAdvice: finalStrategy,
       dataQuality: techData.snapshot.dataQuality,
       aiScoreReview,

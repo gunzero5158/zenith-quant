@@ -167,7 +167,8 @@ export function recordsFromAnalysis(analysis: AnalysisLike, analyzedAt: number, 
   }
 
   if (mode === "rule-ai") {
-    records.push(record(analysis, "rule", { ...assessment, finalScore: assessment.ruleScore ?? assessment.finalScore }, analyzedAt));
+    const baseline = analysis.ruleBaseline ?? assessment;
+    records.push(record(analysis, "rule", { ...baseline, finalScore: baseline.ruleScore ?? baseline.finalScore }, analyzedAt));
     if (analysis.isLLMUsed) {
       records.push(record(analysis, "rule-ai", assessment, analyzedAt, { outlook: assessment.aiOutlook, model }));
     }
@@ -182,7 +183,8 @@ export function recordsFromAnalysis(analysis: AnalysisLike, analyzedAt: number, 
     outlook: assessment.outlook,
     model,
     ...(mode === "jev-ai" ? {
-      outlookProbabilities: analysis.jevDecision?.outlookProbabilities,
+      outlookProbabilities: Object.values(analysis.jevDecision?.outlookProbabilities ?? {}).some(p => p > 0)
+        ? analysis.jevDecision?.outlookProbabilities : undefined,
       stage: analysis.jevDecision?.setupStage,
     } : {}),
   }));

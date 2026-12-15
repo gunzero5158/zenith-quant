@@ -29,6 +29,8 @@ export interface VolumeProfileRange {
 
 export interface SupportResistanceResult {
   horizontalSupports: number[];    // Pivot-based support levels below current price
+  pendingLow?: number;
+  historicalSupport?: number;
   horizontalResistances: number[];  // Pivot-based resistance levels above current price
   volumePOC: number;               // Point of Control (highest volume price)
   volumeSupportNodes: number[];    // High-volume bins below current price acting as support
@@ -200,6 +202,15 @@ export function calculateSupportResistance(
     .map(p => p.price)
     .sort((a, b) => b - a) // Nearest support first
     .slice(0, 3);
+
+  // Display references only. Never promote unconfirmed lows into scoring or trade plans.
+  const latestLow = Math.min(...recentCandles.slice(-5).map(c => c.low));
+  const pendingLow = !horizontalSupports.length && latestLow > 0 && latestLow <= currentPrice
+    && latestLow <= Math.min(...recentCandles.slice(-10, -5).map(c => c.low)) ? latestLow : undefined;
+  const history = candles.slice(-250);
+  const historicalSupport = !horizontalSupports.length && history.length > 120
+    ? findPivotRecords(history).lows.filter(p => p.index < history.length - 115 && p.price > 0 && p.price < currentPrice)
+      .sort((a, b) => b.price - a.price)[0]?.price : undefined;
 
   const horizontalResistances = clusteredPivots
     .filter(p => p.price > currentPrice)
@@ -396,7 +407,7 @@ export function calculateSupportResistance(
     const pct = ((currentPrice - nearSupport) / currentPrice * 100).toFixed(1);
     desc += `下方最近水平支撑位在 $${nearSupport}（距当前价约 ${pct}%）；`;
   } else {
-    desc += `下方依托动态均线 EMA60 ($${dynamicSupportEMA60}) 提供支撑；`;
+    desc += "近期水平支撑尚未确认；";
   }
 
   if (nearResistance) {
@@ -421,6 +432,7 @@ export function calculateSupportResistance(
 
   return {
     horizontalSupports,
+    pendingLow, historicalSupport,
     horizontalResistances,
     volumePOC,
     volumeSupportNodes: volumeSupportNodes.slice(0, 2),

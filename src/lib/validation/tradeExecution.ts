@@ -68,8 +68,8 @@ export function evaluateTrade(
   const slip = policy.slippageBpsPerSide / 10000;
   const entry = first.open! * (1 + slip);
   const risk = entry - plan.stop;
-  if (risk < plan.minimumStopDistance || entry > plan.maxEntry || entry >= plan.target
-    || (plan.target - entry) / risk < 1.2) {
+  if (risk <= 0 || entry >= plan.target || risk < plan.minimumStopDistance
+    || (plan.origin !== "model" && (entry > plan.maxEntry || (plan.target - entry) / risk < 1.2))) {
     return { status: "skipped", entryPrice: entry, reason: "Next-open gap/slippage invalidated the original entry plan.", policy };
   }
   const result: ExecutionOutcome = { status: "open", entryPrice: entry, policy };

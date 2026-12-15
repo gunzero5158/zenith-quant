@@ -1,4 +1,4 @@
-import { getMarketCloseMinute, getMarketDateParts } from "./analysisCache";
+import { getMarketCloseMinute, getMarketDateParts, hasLaterSessionThisWeek } from "./analysisCache";
 import { DataQuality, SIGNAL_CATALOG } from "./evidence";
 import { getWeekStart } from "./weeklyCandles";
 
@@ -21,7 +21,8 @@ function completedBars(input: DataQualityInput, timestamp: number): {
   const latestWeeklyDate = input.latestWeeklyDate?.slice(0, 10);
   const currentWeek = getWeekStart(now.dateKey);
   const weekend = now.weekday === "Sat" || now.weekday === "Sun";
-  const afterClose = now.minuteOfDay >= getMarketCloseMinute(input.symbol);
+  const close = getMarketCloseMinute(input.symbol, now.dateKey);
+  const afterClose = close > 0 && now.minuteOfDay >= close;
 
   const dailyBarComplete = !latestDailyDate
     ? false
@@ -34,7 +35,7 @@ function completedBars(input: DataQualityInput, timestamp: number): {
     : getWeekStart(latestWeeklyDate) < currentWeek
       ? true
       : getWeekStart(latestWeeklyDate) === currentWeek &&
-        (weekend || (now.weekday === "Fri" && afterClose));
+        (weekend || ((afterClose || !close) && !hasLaterSessionThisWeek(input.symbol, now.dateKey)));
 
   return { dailyBarComplete, weeklyBarComplete };
 }

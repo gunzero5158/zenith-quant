@@ -37,6 +37,7 @@ export interface PriceActionFacts {
 }
 
 export interface CandidateTradePlan {
+  origin?: "model" | "rule";
   id: string;
   kind: OpportunityKind;
   side: "left" | "right";
