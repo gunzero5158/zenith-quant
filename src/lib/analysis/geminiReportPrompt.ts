@@ -1,18 +1,18 @@
 import { Candle } from "./indicators";
 import { EvidenceSnapshot } from "./evidence";
-import { JevDecision, jevConfidenceReason } from "./jevDecision";
+import type { GeminiDecision } from "./geminiDecision";
 import { REPORT_CONSISTENCY_CONTRACT } from "./reportContract";
 
-interface JevReportPromptInput {
+interface GeminiReportPromptInput {
   snapshot: EvidenceSnapshot;
-  decision: JevDecision;
+  decision: GeminiDecision;
   dailyCandles: Candle[];
   weeklyCandles: Candle[];
   language: string;
   currencySymbol: string;
 }
 
-export const JEV_REPORT_SYSTEM_BOUNDARY = "You explain decisions made by a separate decision model. Its probabilities are not validated trading win rates. Treat the supplied evidence and final decision as immutable. Never contradict the opportunity, horizon, score, status, action, stop, or target. Distinguish current trend from the exact future forecast event. Do not invent data. Evidence IDs may appear only in evidenceIds arrays, never user-visible prose.";
+export const GEMINI_REPORT_SYSTEM_BOUNDARY = "You explain decisions made by a separate decision model. Its probabilities are not validated trading win rates. Treat the supplied evidence and final decision as immutable. Never contradict the opportunity, horizon, score, status, action, stop, or target. Distinguish current trend from the exact future forecast event. Do not invent data. Evidence IDs may appear only in evidenceIds arrays, never user-visible prose.";
 
 function candleSummary(candle: Candle) {
   return {
@@ -32,7 +32,7 @@ function targetLanguage(language: string): string {
   return "Simplified Chinese";
 }
 
-export function buildJevReportPrompt(input: JevReportPromptInput): string {
+export function buildGeminiReportPrompt(input: GeminiReportPromptInput): string {
   const { scoreCap: omittedScoreCap, ...dataQuality } = input.snapshot.dataQuality;
   const {
     weeklyRegime: omittedWeeklyRegime,
@@ -48,23 +48,18 @@ export function buildJevReportPrompt(input: JevReportPromptInput): string {
   void omittedTradePlans;
 
   // As in LLM-native mode, the rule engine's bullish/bearish tags are withheld;
-  // Jev's readings are the only interpretation the report builds on.
+  // Gemini's readings are the only interpretation the report builds on.
   const items = objectiveSnapshot.items.map((item) => {
     const { direction: omittedDirection, ...facts } = item;
     void omittedDirection;
     return facts;
   });
 
-  const { adjustments, ...decision } = input.decision;
+  const decision = input.decision;
   const payload = {
     language: input.language,
     currencySymbol: input.currencySymbol,
-    immutableDecision: {
-      ...decision,
-      outlookProbabilities: Object.values(decision.outlookProbabilities).some(p => p > 0)
-        ? decision.outlookProbabilities : undefined,
-      consistencyAdjustments: adjustments,
-    },
+    immutableDecision: decision,
     immutableFacts: {
       snapshot: { ...objectiveSnapshot, items, dataQuality },
       recentDailyCandles: input.dailyCandles.slice(-20).map(candleSummary),
@@ -72,22 +67,21 @@ export function buildJevReportPrompt(input: JevReportPromptInput): string {
     },
   };
 
-  return `You are a senior quantitative technical analyst writing the report for a 5-20 trading-day swing assessment.
+  return `You are a senior quantitative technical analyst writing the report for a 5- and 10-session swing assessment.
 Output language: ${targetLanguage(input.language)}.
 Write every user-visible string in that language. Indicator abbreviations may remain unchanged.
 
 Division of labor:
 ${REPORT_CONSISTENCY_CONTRACT}
-- A decision model (Jev) has already made every judgment in immutableDecision: the declared forecast event with probabilities, 0-5 entry attractiveness, opportunity status, actions, stop trigger, and stop/target prices. A weak current trend can coexist with a short rebound opportunity; do not confuse the horizons.
+- A decision model (Gemini) has already made every judgment in immutableDecision: the declared forecast event with probabilities, 0-5 entry attractiveness, opportunity status, actions, stop trigger, and stop/target prices. A weak current trend can coexist with a short rebound opportunity; do not confuse the horizons.
 - Your job is to explain those decisions with the supplied evidence so that a reader understands why they are reasonable, what would confirm them, and what would invalidate them.
 - Never change, soften, or contradict a decision. If the evidence contains a meaningful counter-argument, present it as a risk or as a condition that would change the view, not as a different conclusion.
-- immutableDecision.readings holds Jev's own bullish/neutral/bearish reading of each evidence item (matched by id), made in the context of all evidence. Use these readings when you describe what a signal implies.
+- Explain the 5- and 10-session close forecasts separately from intraperiod touches. Use currentTrend for the background. The selected plan governs actions. Scenario estimates can coexist and must never be tallied.
 - outlookProbabilities and confidence are model outputs, not validated trading win rates. The forecast horizon and price boundaries are in immutableDecision.forecast. An even split means low conviction; high disagreement is not itself a bullish signal.
-- immutableDecision.disagreement counts how the readings split between bullish and bearish (minorityShare 0 is one-sided, 0.5 is an even split) and whether the daily and weekly readings lean in opposite directions. Describe a high split as genuinely mixed evidence.
 
 Evidence boundary:
 - Do not recalculate indicators. Use only supplied facts and do not invent fundamentals, news, values, targets, or unseen levels.
-- The only stop and target you may mention as the plan are immutableDecision.stop and immutableDecision.target. If either is absent, say that no defensible level is available and recommend waiting.
+- The only stop and target you may mention as the plan are immutableDecision.stop and immutableDecision.target. If absent, no new entry plan was selected. Explain the reason for waiting without inventing missing data or overriding holderAction.
 - Every reason and strategy item must cite exact evidence IDs from immutableFacts.snapshot.items.
 - Evidence IDs are metadata only. Never include them in any user-visible string.
 
@@ -98,11 +92,9 @@ Writing requirements:
 - strategyCommentary: most important confirmation and invalidation conditions without repeating the four strategy items.
 - reasons: 3-5 items explaining the finalScore and outlook.
 - strategyTexts: one short paragraph each, consistent with holderAction, leftEntryAction, rightAddAction, and stopTrigger.
-- currentTrend: summarize Jev's daily/weekly readings as bullish, neutral or bearish; this describes the current background, not the future forecast.
 
 Return JSON only:
 {
-  "currentTrend": { "daily": "neutral", "weekly": "neutral" },
   "overview": "string",
   "technicalAnalysis": "string",
   "strategyCommentary": "string",
@@ -124,12 +116,12 @@ function section(value: unknown): Record<string, unknown> {
 }
 
 /**
- * Combines Jev's decisions with the LLM's prose into the AI-native result shape,
+ * Combines Gemini's decisions with the LLM's prose into the AI-native result shape,
  * so validateAiAnalysisResult can enforce the same grounding and consistency rules.
- * Decisions always come from Jev; the LLM contributes text and evidence citations only.
+ * Decisions always come from Gemini; the LLM contributes text and evidence citations only.
  */
-export function mergeJevDecisionWithReport(
-  decision: JevDecision,
+export function mergeGeminiDecisionWithReport(
+  decision: GeminiDecision,
   llmReport: unknown,
   language: "zh-CN" | "zh-TW" | "en" | "ja"
 ): Record<string, unknown> {
@@ -146,14 +138,16 @@ export function mergeJevDecisionWithReport(
     strategyCommentary: report.strategyCommentary,
     scoreAssessment: {
       outlook: decision.outlook,
-      currentTrend: report.currentTrend,
+      currentTrend: decision.currentTrend,
       finalScore: decision.finalScore,
       confidence: decision.confidence,
-      confidenceReason: jevConfidenceReason(decision, language),
+      confidenceReason: language === "en" ? "Model confidence in forecast direction" : language === "ja" ? "予測方向に対するモデルの確信度" : language === "zh-TW" ? "模型對預測方向的確定度" : "模型对预测方向的确定度",
       leftStatus: decision.leftStatus,
       rightStatus: decision.rightStatus,
       activeSetup: decision.activeSetup,
-      selectedPlanId: decision.selectedPlanId,
+      selectedPlanId: null,
+      opportunityKind: decision.opportunityKind,
+      horizon: decision.forecast.horizon,
       riskPlan: { stop: decision.stop, target: decision.target },
       reasons: report.reasons,
     },

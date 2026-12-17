@@ -30,7 +30,8 @@ const terms: Record<string, readonly [string, string, string]> = {
   bullish: ["多头", "bullish", "強気"], bearish: ["空头", "bearish", "弱気"], neutral: ["中性", "neutral", "中立"],
   golden_cross: ["金叉", "golden cross", "ゴールデンクロス"], death_cross: ["死叉", "death cross", "デッドクロス"],
   mixed: ["交错", "mixed", "交錯"], unknown: ["未确定", "unknown", "不明"], none: ["无", "none", "なし"],
-  above_all: ["全部均线上方", "above all averages", "全移動平均線の上"], below_all: ["全部均线下方", "below all averages", "全移動平均線の下"],
+  unavailable: ["历史不足", "insufficient history", "履歴不足"],
+  above_all: ["EMA5/10/20/60 上方", "above EMA5/10/20/60", "EMA5/10/20/60 の上"], below_all: ["EMA5/10/20/60 下方", "below EMA5/10/20/60", "EMA5/10/20/60 の下"],
   above: ["上方", "above", "上方"], below: ["下方", "below", "下方"], inside: ["内部", "inside", "内部"],
   above_upper: ["上轨上方", "above upper band", "上限バンドの上"], below_lower: ["下轨下方", "below lower band", "下限バンドの下"],
   upper_half: ["上半轨", "upper half", "上半分"], lower_half: ["下半轨", "lower half", "下半分"],
@@ -96,7 +97,7 @@ export function localEvidenceText(item: EvidenceItem, language: string): string 
   if (!item.values && item.state === "neutral") return text("暂无有效触发信号。", "No active trigger signal.", "有効な発動シグナルはありません。");
   let body: string;
   switch (item.family) {
-    case "ema": body = join(field("order", "均线排列", "Average order", "移動平均線の並び"), field("pricePosition", "价格位置", "Price position", "価格位置"), ...[5, 10, 20, 60].map(n => field(`ema${n}`, `EMA${n}`, `EMA${n}`, `EMA${n}`))); break;
+    case "ema": body = join(field("order", "EMA5/10/20/60 排列", "EMA5/10/20/60 order", "EMA5/10/20/60 の並び"), field("pricePosition", "价格位置", "Price position", "価格位置"), ...[5, 10, 20, 60, 120, 200].map(n => field(`ema${n}`, `EMA${n}`, `EMA${n}`, `EMA${n}`))); break;
     case "boll": body = join(evidenceTerm(item.state, language), field("percentB", "%B", "%B", "%B"), field("bandwidthTrend", "带宽", "Bandwidth", "バンド幅"), field("lower", "下轨", "Lower band", "下限"), field("upper", "上轨", "Upper band", "上限")); break;
     case "ichimoku": body = join(evidenceTerm(item.state, language), field("lineRelation", "线序", "Line relation", "線の関係"), field("cloudTop", "云顶", "Cloud top", "雲上限"), field("cloudBottom", "云底", "Cloud bottom", "雲下限")); break;
     case "macd": body = join(evidenceTerm(item.state, language), field("zone", "位置", "Zone", "位置"), field("histogramTrend", "柱体变化", "Histogram", "ヒストグラム変化"), field("dif", "DIF", "DIF", "DIF"), field("dea", "DEA", "DEA", "DEA"), field("histogram", "柱体", "Histogram value", "ヒストグラム値"), field("sources", "背离指标", "Divergence indicators", "乖離指標")); break;

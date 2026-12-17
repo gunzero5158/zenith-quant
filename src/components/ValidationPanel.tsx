@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Download, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import type { EffectiveLanguage } from "@/lib/i18n/translations";
 import { validationLabels } from "@/lib/validation/labels";
-import { evaluateOutcome, GroupStat, jevCalibration, OutcomeCandle, summarizeGroups, validationMarket } from "@/lib/validation/outcomes";
+import { evaluateOutcome, GroupStat, geminiCalibration, OutcomeCandle, summarizeGroups, validationMarket } from "@/lib/validation/outcomes";
 import { DEFAULT_COSTS, withDailyTradability } from "@/lib/validation/executionPolicy";
 import { executionLabels } from "@/lib/validation/executionLabels";
 import {
@@ -99,9 +99,9 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
   }, [refreshOutcomes]);
 
   const stats = useMemo(() => summarizeGroups(records), [records]);
-  const calibration = useMemo(() => stats.filter(stat => stat.track === "jev-ai").map(stat => ({
-    label: `${stat.version} · ${stat.model ?? "Jev"} · ${stat.market} · ${stat.horizon}d`,
-    buckets: jevCalibration(records.filter(record => record.trackVersion === stat.version && record.model === stat.model
+  const calibration = useMemo(() => stats.filter(stat => stat.track === "gemini-decision").map(stat => ({
+    label: `${stat.version} · ${stat.model ?? "Gemini"} · ${stat.market} · ${stat.horizon}d`,
+    buckets: geminiCalibration(records.filter(record => record.trackVersion === stat.version && record.model === stat.model
       && record.forecast?.horizon === stat.horizon && validationMarket(record.symbol) === stat.market), stat.version),
   })), [records, stats]);
 
@@ -199,7 +199,7 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
                 <tbody>
                   {stats.map((stat) => (
                     <tr key={`${stat.track}|${stat.version}|${stat.model}|${stat.horizon}|${stat.market}`}>
-                      <td style={styles.tdName}>{t.tracks[stat.track]}<br /><small>{stat.version} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
+                      <td style={styles.tdName}>{t.tracks[stat.track] ?? stat.track}<br /><small>{stat.version} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
                       <td style={styles.td}>{stat.total}</td>
                       <td style={styles.td}>{stat.evaluated}</td>
                       <td style={styles.td}>{rate(stat.outlookHitRate)} <span style={styles.muted}>({stat.outlookJudged})</span></td>
@@ -223,7 +223,7 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
                   e.status.not_triggered, e.status.open, e.status.timeout, e.status.skipped, e.status.ambiguous, e.status.unverifiable]
                   .map(label => <th key={label} style={styles.th}>{label}</th>)}</tr></thead>
                 <tbody>{stats.map(stat => <tr key={`${stat.track}|${stat.version}|${stat.model}|${stat.horizon}|${stat.market}`}>
-                  <td style={styles.tdName}>{t.tracks[stat.track]}<br /><small>{stat.version} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
+                  <td style={styles.tdName}>{t.tracks[stat.track] ?? stat.track}<br /><small>{stat.version} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
                   <td style={styles.td}>{rate(stat.execution.triggerRate)}</td>
                   <td style={styles.td}>{stat.execution.resolved}</td>
                   <td style={styles.td}>{stat.execution.averageNetR?.toFixed(2) ?? "—"}</td>

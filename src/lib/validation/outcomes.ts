@@ -196,17 +196,17 @@ export function summarizeGroups(records: ValidationRecord[]): TrackStats[] {
 export interface CalibrationBucket {
   label: string;
   count: number;
-  /** Mean bullish probability Jev stated for the bucket. */
+  /** Mean bullish probability Gemini stated for the bucket. */
   statedProbability?: number;
   /** Share of the bucket that actually closed higher. */
   actualUpRate?: number;
 }
 
 /** Does a stated "bullish 70%" come true about 70% of the time? */
-export function jevCalibration(records: ValidationRecord[], version = TRACK_VERSIONS["jev-ai"]): CalibrationBucket[] {
+export function geminiCalibration(records: ValidationRecord[], version = TRACK_VERSIONS["gemini-decision"]): CalibrationBucket[] {
   const bounds: Array<[number, number, string]> = [[0, 0.4, "<40%"], [0.4, 0.6, "40-60%"], [0.6, 0.8, "60-80%"], [0.8, 1.01, "≥80%"]];
-  const samples = primarySamples(records, "jev-ai", version).flatMap((record) => {
-    const probability = record.track === "jev-ai" ? record.outlookProbabilities?.bullish : undefined;
+  const samples = primarySamples(records, "gemini-decision", version).flatMap((record) => {
+    const probability = record.track === "gemini-decision" ? record.outlookProbabilities?.bullish : undefined;
     const returnPct = record.outcome?.returns[record.forecast?.horizon ?? SUMMARY_HORIZON];
     return typeof probability === "number" && typeof returnPct === "number"
       ? [{ probability, up: returnPct > meaningfulMovePct(record) }] : [];

@@ -1,7 +1,7 @@
 import type { EvidenceItem, EvidenceSnapshot, ScenarioStatus, TradeLevel } from "./evidence";
 import type { Candle } from "./indicators";
 
-export const DECISION_VERSION = "opportunities-2";
+export const DECISION_VERSION = "opportunities-3";
 export const MIN_ENTRY_REWARD_RISK = 1.2;
 export type OpportunityKind = "rebound" | "pullback" | "breakout";
 export type OpportunityStatus = ScenarioStatus | "invalidated";

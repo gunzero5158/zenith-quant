@@ -186,7 +186,8 @@ export function calculateSupportResistance(
   ema20Val: number,
   ema60Val: number,
   bollUpperVal: number,
-  bollLowerVal: number
+  bollLowerVal: number,
+  ema120 = NaN, ema200 = NaN
 ): SupportResistanceResult {
   const windowDays = Math.min(candles.length, 120);
   const recentCandles = candles.slice(-windowDays);
@@ -385,6 +386,8 @@ export function calculateSupportResistance(
   for (const [rawPrice, source] of [
     [ema20Val, "ema"],
     [ema60Val, "ema"],
+    [ema120, "ema"],
+    [ema200, "ema"],
     [bollUpperVal, "boll"],
     [bollLowerVal, "boll"],
   ] as const) {

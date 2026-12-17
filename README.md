@@ -2,17 +2,16 @@
 
 [English](./README.md) | [简体中文](./README.zh-CN.md) | [日本語](./README.ja.md)
 
-Rooftop Quant (Chinese name **天台分析**, Japanese name **屋上クオンツ**) is a self-hostable stock technical-analysis workbench for US, Hong Kong, China A-share, and Japanese equities. It turns multi-timeframe market data, dozens of indicators, and pattern detection into one structured evidence snapshot, then reaches a conclusion in one of three switchable ways: local rule scoring, an independent large-language-model judgment, or a decision made by Jev, a dedicated decision model. Every conclusion is logged and later compared with the actual price, so which approach deserves trust is answered by its track record rather than by guesswork.
+Rooftop Quant (Chinese name **天台分析**, Japanese name **屋上クオンツ**) is a self-hostable stock technical-analysis workbench for US, Hong Kong, China A-share, and Japanese equities. It turns multi-timeframe market data, dozens of indicators, and pattern detection into one structured evidence snapshot, then reaches a conclusion in one of three switchable ways: local rule scoring, an independent large-language-model judgment, or a decision made by Gemini, a dedicated decision model. Every conclusion is logged and later compared with the actual price, so which approach deserves trust is answered by its track record rather than by guesswork.
 
 This tool provides analytical reference based on public market data, common technical indicators, and AI output. It is not investment advice. Markets carry risk; make your own decisions and bear the results yourself.
 
-## Recent updates (September 2026)
+## Recent updates (v0.9.0)
 
-- **Third analysis mode: Jev Decision.** [Jev](https://docs.typesafe.ai) (TypeSafe's System One decision model) answers typed questions about the evidence with calibrated probabilities; the LLM only writes the report around those decisions. The score panel shows a bullish / neutral / bearish probability bar, the current setup stage, and how split the evidence is.
-- **Track record panel.** Every analysis is logged automatically and compared with the price 5, 10, and 20 trading days on. Four tracks (rules only, Rules + LLM, LLM Native, Jev) are summarized by outlook hit rate, average change after bullish and bearish calls, performance by score bucket, target-first versus stop-first for recommended entries, and whether Jev's probabilities are calibrated.
+- Gemini Decision 2 compares scenarios over 5 and 10 trading sessions. A separate LLM writes the report.
+- **Track record panel.** Every analysis is logged automatically and compared with the price 5, 10, and 20 trading days on. Four tracks (rules only, Rules + LLM, LLM Native, Gemini) are summarized by outlook hit rate, average change after bullish and bearish calls, performance by score bucket, target-first versus stop-first for recommended entries, and whether Gemini's probabilities are calibrated.
 - **AI sees facts, not rule opinions.** The rule engine's bullish / bearish tag on each evidence item is withheld from both AI modes; the model receives state, description, and values and reads them itself.
-- **Left and right status are one judgment.** Both AI modes now decide a single setup stage (left developing, right executable, extended, ...) that maps to a coherent left / right pair, so "right confirmed while left is still watching" can no longer occur. No actionable entry is issued under a bearish outlook.
-- **Modes renamed** to Rules + LLM, LLM Native, and Jev Decision.
+- All three modes include daily and weekly EMA120 and EMA200 when sufficient history is available. Weekly charts use weekly indicators.
 - Classical pattern names and descriptions are now English data; chart markers are shown in the UI language.
 
 ## How an analysis works
@@ -20,7 +19,7 @@ This tool provides analytical reference based on public market data, common tech
 The first half is the same in every mode and costs nothing in AI fees:
 
 1. Fetch daily and weekly candles and merge a live quote where the market supports it.
-2. Compute every indicator locally: EMA, Bollinger Bands, Ichimoku, MACD, KDJ, RSI, ATR, volume, OBV, CMF, VPVR, support / resistance, Fibonacci, 18 classical patterns, 24 candlestick patterns, TD Sequential, Elliott Wave, and Chanlun.
+2. Compute every indicator locally: EMA (5/10/20/60/120/200), Bollinger Bands, Ichimoku, MACD, KDJ, RSI, ATR, volume, OBV, CMF, VPVR, support / resistance, Fibonacci, 18 classical patterns, 24 candlestick patterns, TD Sequential, Elliott Wave, and Chanlun.
 3. Assemble an **evidence snapshot**: each item carries a state, a description, how many bars ago it fired, and whether its bar has closed, plus a set of candidate support and resistance levels.
 
 The mode decides who draws the conclusion. All three share the snapshot and keep separate caches; switching modes never reuses another mode's conclusion.
@@ -35,32 +34,19 @@ This mode is stable, explainable, comparable across stocks, and works without an
 
 The model receives the evidence snapshot and recent candles only: no rule score, score cap, predetermined regime, or rule direction tags. In one request it independently returns the outlook, a 0-5 score, confidence, setup stage, holder / entry / stop advice, and the full report.
 
-The server enforces discipline: stops and targets must come from the candidate levels; an actionable entry without a complete stop-target pair, or under a bearish outlook, is downgraded to waiting; the left side cannot still be watching once the right side is confirmed. These corrections change states, never the model's score.
+The server checks that stop and target prices are grounded in the evidence and that entry actions match the selected setup. The model decides how to weigh the risk.
 
-### Jev Decision
+### Gemini Decision
 
-Jev produces no text. It answers three kinds of question: a choice (probability per option), a yes / no (probability of yes), and a score (level plus confidence). It is tens of times faster and hundreds of times cheaper than an LLM, its output is fixed in shape, and it cannot fabricate. In exchange it cannot do arithmetic, gives no rationale, and is less accurate in languages other than English.
-
-The mode is built around those traits as three dependent calls, each seeing the previous conclusions:
-
-1. **Read every signal.** For each evidence item: does this signal imply bullish, neutral, or bearish for the next 5-20 trading days? The material is facts only: state, English description, bars since the signal. Distances from price to each level are pre-computed in code as "extremely close / close / moderate / far"; raw indicator values are not sent.
-2. **Outlook and stage.** Probabilities for bullish / neutral / bearish, and which of nine setup stages applies now.
-3. **Score and plan.** A 0-5 entry score, holder action, stop trigger, and one stop and one target chosen from the candidate levels.
-
-Code handles what Jev cannot: it measures the bullish-versus-bearish split from the per-signal readings weighted by probability; it checks the reward-to-risk of the chosen stop and target and downgrades an executable plan below 1.2 to watching; it keeps no actionable entry under a bearish outlook. The LLM then does one job: explain the immutable decisions. The technical report ends with Jev's signal-by-signal readings.
-
-This mode needs both a Jev API key and an LLM. Jev is currently supported through TypeSafe's official endpoint only.
+Each of 24 core questions and up to 8 conditional questions sees the same evidence, up to 60 daily and 26 weekly bars, and recent indicator series. Each question is evaluated separately. The second request combines the facts and all answers to compare entry plans with waiting. There is no vote count or fixed reward/risk cutoff. The LLM explains the chosen plan.
 
 ### The three modes side by side
 
-| | Rules + LLM | LLM Native | Jev Decision |
+| | Rules + LLM | LLM Native | Gemini Decision |
 | --- | --- | --- | --- |
-| Who decides | Local rules; AI adjusts ±0.5 | The LLM | Jev |
+| Who decides | Local rules; AI adjusts ±0.5 | The LLM | Gemini |
 | Who writes the report | LLM (optional) | LLM | LLM |
-| Keys needed | None (LLM optional) | LLM | Jev + LLM |
-| Source of confidence | — | Self-reported | Calibrated probabilities |
-| Same input, same result | Yes | No | Mostly |
-| Typical latency | Seconds | Tens of seconds | ~1.5 s for Jev + the report |
+| Keys needed | None (LLM optional) | LLM | Gemini + LLM |
 
 None of the three has yet been shown to be more accurate than the others. That is what the next section is for.
 
@@ -78,7 +64,7 @@ The clipboard icon at the top right opens the track-record panel. It writes down
 - Average change after bullish and after bearish calls, against the all-record average. The calls are useful only if the change after bullish clearly exceeds the average.
 - Average change for scores ≥ 3.5 versus < 2.5, to see whether the score discriminates.
 - Entry plans: target hit first versus stop hit first.
-- Jev calibration: of the records where it said "bullish 70%", did about 70% rise?
+- Gemini calibration: of the records where it said "bullish 70%", did about 70% rise?
 
 Records carry a per-track logic version, so results from different logic are never pooled. With fewer than 30 samples the numbers are indicative only. Records live in the browser with JSON export and import; export before switching devices or clearing browser data.
 
@@ -87,7 +73,7 @@ Records carry a per-track logic version, so results from different logic are nev
 - Search stocks across four markets and keep analysis history and quote snapshots in the browser.
 - Linked price and indicator panes, daily / weekly switch, red-up or green-up coloring, pattern markers in the UI language.
 - Left and right scenarios shown as **not formed, watch, intraday provisional, confirmed, too late**.
-- Reports in three parts: market overview, strategy, technical detail; Jev mode appends its signal readings.
+- Reports include an overview, strategy and technical detail.
 - With the local fallback on, the rules mode uses the built-in report engine when the LLM fails; the two AI modes fail explicitly and never silently fall back to rule scoring.
 - Offline simulated data is clearly flagged and is never sent to any model.
 - UI in Simplified Chinese, Traditional Chinese, English, and Japanese.
@@ -96,7 +82,7 @@ Records carry a per-track logic version, so results from different logic are nev
 
 | Category | Coverage |
 | --- | --- |
-| Trend and volatility | EMA, Bollinger Bands, Ichimoku, ATR, daily / weekly structure |
+| Trend and volatility | EMA (5/10/20/60/120/200), Bollinger Bands, Ichimoku, ATR, daily / weekly structure |
 | Momentum | MACD, KDJ, RSI, recent crosses and divergences |
 | Volume and flow | Volume averages, OBV, CMF, volume confirmation |
 | Price location | Horizontal support / resistance, Fibonacci retracements, VPVR value area and major nodes |
@@ -141,9 +127,9 @@ Open [http://localhost:3000](http://localhost:3000). Production: `npm run build 
 
 Open **Model Settings** at the top right and enter the provider (Google Gemini, OpenAI, Anthropic, or any OpenAI-compatible service), model name, API key, optional base URL, and whether to enable the local report fallback.
 
-### Jev decision model
+### Gemini decision model
 
-The same dialog has a Jev section: enter an official TypeSafe API key. The URL and model name may be left blank; they default to `https://api.typesafe.ai` and `jev-latest`. Only Jev Decision mode uses it, and that mode also needs the LLM settings above.
+Enter a Google AI Studio API key and configure a report LLM. The defaults are `https://generativelanguage.googleapis.com/v1beta/decisions` · `gemini-decision-2` ([Google Decisions API](https://aistudio.google.com/docs/decisions-api)).
 
 All credentials stay in the browser. During an analysis they pass through this app's server route to the chosen upstream and are not persisted server-side. Private and internal hosts are blocked by default; self-hosted setups that need an internal model can opt in:
 
@@ -176,7 +162,7 @@ FMP_API_KEY=your_key
 - Analysis history, cached reports, track records, display preferences, and model settings are stored in browser storage or cookies; this deployment has no database.
 - Market data and model output come from external services and may be delayed, missing, unavailable, or wrong.
 - A demo-mode notice means the current result uses simulated data.
-- Jev's probabilities express its confidence in reading the evidence, not the odds that the price rises; its accuracy on stocks has not been independently validated, so use it together with the track record.
+- Forecasts are model estimates. Their accuracy on stock data requires out-of-sample evaluation.
 - Indicators, patterns, scores, and generated reports are probabilistic decision aids, not price predictions or trade instructions.
 
 ## Stack

@@ -15,7 +15,7 @@ import { Candle, IchimokuResult } from "@/lib/analysis/indicators";
 import { EntryAssessment, ScoreDetail } from "@/lib/analysis/scoring";
 import { AiEntryAssessment } from "@/lib/analysis/aiAnalysisResult";
 import { ANALYSIS_MODES, AnalysisMode, DEFAULT_ANALYSIS_MODE, isAnalysisMode } from "@/lib/analysis/analysisMode";
-import type { JevConfig } from "@/lib/analysis/jevClient";
+import type { GeminiConfig } from "@/lib/analysis/geminiClient";
 import { PatternResult } from "@/lib/analysis/patterns";
 import { WaveAnalysisResult } from "@/lib/analysis/waveTheory";
 import { ChanLunResult } from "@/lib/analysis/chanlun";
@@ -27,8 +27,8 @@ import {
   isAnalysisCacheReusableByTime,
 } from "@/lib/analysis/analysisCache";
 import { DataQuality, ScenarioStatus } from "@/lib/analysis/evidence";
-import { buildEntryScorePresentation, buildJevScorePresentation } from "@/lib/analysis/presentation";
-import type { JevDecision } from "@/lib/analysis/jevDecision";
+import { buildEntryScorePresentation } from "@/lib/analysis/presentation";
+import type { GeminiDecision } from "@/lib/analysis/geminiDecision";
 import { validationLabels } from "@/lib/validation/labels";
 import { loadValidationRecords, mergeValidationRecords, recordsFromAnalysis, saveValidationRecords } from "@/lib/validation/records";
 import { mergeAnalysisQuoteIntoWatchlist, WatchQuote } from "@/lib/analysis/watchlistQuote";
@@ -56,6 +56,8 @@ interface TechnicalIndicators {
   ema10: number[];
   ema20: number[];
   ema60: number[];
+  ema120: number[];
+  ema200: number[];
   bollUpper: number[];
   bollMiddle: number[];
   bollLower: number[];
@@ -82,13 +84,14 @@ interface StockAnalysisData {
   score: ScoreDetail;
   entryAssessment?: EntryAssessment | AiEntryAssessment;
   analysisMode?: AnalysisMode;
-  jevDecision?: JevDecision;
+  geminiDecision?: GeminiDecision;
   ruleBaseline?: EntryAssessment;
   legacyComparison?: EntryAssessment;
   dataQuality?: DataQuality;
   dailyCandles: Candle[];
   weeklyCandles: Candle[];
   indicators: TechnicalIndicators;
+  weeklyIndicators: TechnicalIndicators;
   patterns: PatternResult;
   wave: WaveAnalysisResult;
   chanlun: ChanLunResult;
@@ -294,7 +297,7 @@ export default function Home() {
     baseUrl: "",
     modelName: "gemini-1.5-flash",
   });
-  const [jevConfig, setJevConfig] = useState<JevConfig>({ apiKey: "", baseUrl: "", modelName: "" });
+  const [geminiConfig, setGeminiConfig] = useState<GeminiConfig>({ apiKey: "", baseUrl: "", modelName: "" });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isValidationOpen, setIsValidationOpen] = useState(false);
   const [appLanguage, setAppLanguage] = useState<AppLanguage>("auto");
@@ -391,9 +394,9 @@ export default function Home() {
       if (savedConfig) {
         setLlmConfig(JSON.parse(savedConfig) as LLMConfig);
       }
-      const savedJevConfig = localStorage.getItem("jevConfig");
-      if (savedJevConfig) {
-        setJevConfig(JSON.parse(savedJevConfig) as JevConfig);
+      const savedGeminiConfig = localStorage.getItem("geminiConfig");
+      if (savedGeminiConfig) {
+        setGeminiConfig(JSON.parse(savedGeminiConfig) as GeminiConfig);
       }
 
       // 3. Load Language
@@ -485,15 +488,15 @@ export default function Home() {
   const fetchActiveStockData = useCallback(async (
     forceFetch: boolean | React.MouseEvent = false,
     overrideConfig?: LLMConfig,
-    overrideJevConfig?: JevConfig
+    overrideGeminiConfig?: GeminiConfig
   ) => {
     const isForce = forceFetch === true || (forceFetch && typeof forceFetch === "object" && "nativeEvent" in forceFetch);
     const requestedSymbol = activeSymbol;
     const config = overrideConfig ?? llmConfig;
-    const jev = overrideJevConfig ?? jevConfig;
+    const gemini = overrideGeminiConfig ?? geminiConfig;
     const requestLang = resolveEffectiveLanguage(appLanguage);
     const modelKey = JSON.stringify([config.provider, config.modelName, config.baseUrl, !!config.apiKey,
-      ...(analysisMode === "jev-ai" ? [jev.modelName, jev.baseUrl, !!jev.apiKey] : [])]);
+      ...(analysisMode === "gemini-decision" ? [gemini.modelName, gemini.baseUrl, !!gemini.apiKey] : [])]);
     const requestKey = `${analysisMode}:${requestedSymbol}:${requestLang}:${modelKey}`;
     if (!isForce && analyzeRequestKeyRef.current === requestKey && analyzeAbortRef.current
       && !analyzeAbortRef.current.signal.aborted) return;
@@ -571,7 +574,7 @@ export default function Home() {
         body: JSON.stringify({
           symbol: requestedSymbol,
           llmConfig: config.apiKey ? config : undefined,
-          jevConfig: analysisMode === "jev-ai" && jev.apiKey ? jev : undefined,
+          geminiConfig: analysisMode === "gemini-decision" && gemini.apiKey ? gemini : undefined,
           language: requestLang,
           useFallback,
           refreshMarketData: isForce,
@@ -639,7 +642,7 @@ export default function Home() {
         setLoading(false);
       }
     }
-  }, [activeSymbol, analysisMode, appLanguage, llmConfig, jevConfig, recordAnalysisTimestamp, syncAnalysisQuoteToWatchlist, useFallback]);
+  }, [activeSymbol, analysisMode, appLanguage, llmConfig, geminiConfig, recordAnalysisTimestamp, syncAnalysisQuoteToWatchlist, useFallback]);
 
   const fetchActiveStockDataRef = useRef(fetchActiveStockData);
   useEffect(() => {
@@ -772,7 +775,7 @@ export default function Home() {
     setAnalysisTimestamps(timestamps);
   };
 
-  const handleSaveSettings = (newConfig: LLMConfig, newJevConfig: JevConfig) => {
+  const handleSaveSettings = (newConfig: LLMConfig, newGeminiConfig: GeminiConfig) => {
     const modelChanged = llmConfig.apiKey !== newConfig.apiKey || llmConfig.provider !== newConfig.provider
       || llmConfig.modelName !== newConfig.modelName || llmConfig.baseUrl !== newConfig.baseUrl;
     // The state default is `true` and the loader only flips it off for the
@@ -780,17 +783,17 @@ export default function Home() {
     const prevFallback = localStorage.getItem("zenith_use_fallback") !== "false";
 
     localStorage.setItem("llmConfig", JSON.stringify(newConfig));
-    localStorage.setItem("jevConfig", JSON.stringify(newJevConfig));
+    localStorage.setItem("geminiConfig", JSON.stringify(newGeminiConfig));
     localStorage.setItem("appLanguage", appLanguage);
     localStorage.setItem("zenith_use_fallback", useFallback ? "true" : "false");
     setLlmConfig(newConfig);
-    setJevConfig(newJevConfig);
+    setGeminiConfig(newGeminiConfig);
     setIsSettingsOpen(false);
 
-    const jevChanged = analysisMode === "jev-ai" && (jevConfig.apiKey !== newJevConfig.apiKey
-      || jevConfig.modelName !== newJevConfig.modelName || jevConfig.baseUrl !== newJevConfig.baseUrl);
-    if (activeSymbol && (modelChanged || prevFallback !== useFallback || jevChanged)) {
-      fetchActiveStockData(true, newConfig, newJevConfig);
+    const geminiChanged = analysisMode === "gemini-decision" && (geminiConfig.apiKey !== newGeminiConfig.apiKey
+      || geminiConfig.modelName !== newGeminiConfig.modelName || geminiConfig.baseUrl !== newGeminiConfig.baseUrl);
+    if (activeSymbol && (modelChanged || prevFallback !== useFallback || geminiChanged)) {
+      fetchActiveStockData(true, newConfig, newGeminiConfig);
     }
   };
 
@@ -825,9 +828,6 @@ export default function Home() {
   const scorePresentation = stockData?.entryAssessment
     ? buildEntryScorePresentation(stockData.entryAssessment, effectiveLang, stockData.dataQuality)
     : undefined;
-  const jevPresentation = stockData?.analysisMode === "jev-ai" && stockData.jevDecision?.outlookProbabilities
-    ? buildJevScorePresentation(stockData.jevDecision, effectiveLang)
-    : null;
 
   const scenarioTone = (status: ScenarioStatus): React.CSSProperties => ({
     color: status === "triggered" ? "#089981" : status === "provisional" ? "#2962ff" : status === "too_late" ? "#f23645" : status === "watch" ? "#fbbf24" : "#787b86",
@@ -953,12 +953,12 @@ export default function Home() {
                     ? styles.ruleModeButtonActive
                     : mode === "ai-native"
                       ? styles.aiModeButtonActive
-                      : styles.jevModeButtonActive
+                      : styles.geminiModeButtonActive
                   : {}),
               }}
             >
               {mode === "rule-ai" ? <ListChecks size={15} /> : mode === "ai-native" ? <BrainCircuit size={15} /> : <Zap size={15} />}
-              {mode === "rule-ai" ? t.ruleAiMode : mode === "ai-native" ? t.aiNativeMode : t.jevAiMode}
+              {mode === "rule-ai" ? t.ruleAiMode : mode === "ai-native" ? t.aiNativeMode : t.geminiAiMode}
             </button>
           ))}
         </div>
@@ -1163,7 +1163,7 @@ export default function Home() {
 
                 <div className="decision-grid">
                   <div className="decision-card decision-score">
-                    <span style={styles.statLabel} title={scorePresentation?.opportunity?.note}>{scorePresentation?.opportunity?.label || jevPresentation?.finalLabel || scorePresentation?.finalLabel || t.scoreLabel}</span>
+                    <span style={styles.statLabel} title={scorePresentation?.opportunity?.note}>{scorePresentation?.opportunity?.label || scorePresentation?.finalLabel || t.scoreLabel}</span>
                     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       <div style={styles.statValue}>
                         <span style={{ fontSize: "20px", color: "#2962ff" }}>{scorePresentation?.finalText || stockData.score.totalScore.toFixed(1)}</span>
@@ -1192,7 +1192,7 @@ export default function Home() {
                         <strong>{scorePresentation.opportunity.kind}</strong>
                         {scorePresentation.opportunity.status && <span className="decision-status">{scorePresentation.opportunity.status}</span>}
                       </div>
-                      <ModelOutlook score={scorePresentation} jev={jevPresentation} language={effectiveLang} />
+                      <ModelOutlook score={scorePresentation} decision={stockData.geminiDecision} language={effectiveLang} />
                     </div>
                   )}
 
@@ -1293,7 +1293,8 @@ export default function Home() {
                     <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                       <StockChart
                         candles={chartPeriod === "daily" ? stockData.dailyCandles : stockData.weeklyCandles}
-                        indicators={stockData.indicators}
+                        indicators={chartPeriod === "daily" ? stockData.indicators : stockData.weeklyIndicators}
+                        weekly={chartPeriod === "weekly"}
                         patterns={stockData.patterns}
                         sr={stockData.sr}
                         wave={stockData.wave}
@@ -1326,7 +1327,7 @@ export default function Home() {
                     <div style={styles.reportHeader}>
                       <span>{t.technicalHeader}</span>
                       {stockData.isLLMUsed ? (
-                        <span style={styles.llmBadge}>{t.llmBadge} ({stockData.analysisMode === "jev-ai" ? `Jev + ${llmConfig.provider}` : llmConfig.provider})</span>
+                        <span style={styles.llmBadge}>{t.llmBadge} ({stockData.analysisMode === "gemini-decision" ? `Gemini + ${llmConfig.provider}` : llmConfig.provider})</span>
                       ) : (
                         <span style={styles.ruleBadge}>{t.ruleBadge}</span>
                       )}
@@ -1372,7 +1373,7 @@ export default function Home() {
         <SettingsModal
           isOpen={isSettingsOpen}
           initialConfig={llmConfig}
-          initialJevConfig={jevConfig}
+          initialGeminiConfig={geminiConfig}
           appLanguage={appLanguage}
           onLanguageChange={setAppLanguage}
           analysisMode={analysisMode}

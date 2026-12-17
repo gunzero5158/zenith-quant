@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateOutcome, isOutlookCorrect, jevCalibration, summarizeTrack } from "../outcomes";
+import { evaluateOutcome, isOutlookCorrect, geminiCalibration, summarizeTrack } from "../outcomes";
 import { AnalysisLike, mergeValidationRecords, primarySamples, recordsFromAnalysis, TRACK_VERSIONS, ValidationRecord } from "../records";
 
 const candles = Array.from({ length: 30 }, (_, index) => ({
@@ -17,7 +17,7 @@ function analysis(overrides: Partial<AnalysisLike> = {}): AnalysisLike {
     symbol: "TEST",
     price: 100,
     isLLMUsed: true,
-    analysisMode: "jev-ai",
+    analysisMode: "gemini-decision",
     snapshotId: "snapshot-1",
     entryAssessment: {
       finalScore: 3.5, outlook: "bullish", leftStatus: "too_late", rightStatus: "triggered",
@@ -32,7 +32,7 @@ function analysis(overrides: Partial<AnalysisLike> = {}): AnalysisLike {
     ruleBaseline: {
       finalScore: 2.4, ruleScore: 2.4, leftStatus: "watch", rightStatus: "not_formed", activeSetup: "none", riskPlan: {},
     },
-    jevDecision: { outlookProbabilities: { bullish: 0.7, neutral: 0.2, bearish: 0.1 }, setupStage: "right_triggered" },
+    geminiDecision: { outlookProbabilities: { bullish: 0.7, neutral: 0.2, bearish: 0.1 }, setupStage: "right_triggered" },
     dataQuality: { latestDailyDate: "2026-09-01T00:00:00.000Z", dailyBarComplete: true },
     dailyCandles: candles,
     indicators: { atr: [2] },
@@ -49,9 +49,9 @@ describe("validation records", () => {
   });
   it("logs the mode that ran together with the free rule baseline", () => {
     const records = recordsFromAnalysis(analysis(), 1, "custom/model");
-    expect(records.map((record) => record.track)).toEqual(["rule", "jev-ai"]);
+    expect(records.map((record) => record.track)).toEqual(["rule", "gemini-decision"]);
     expect(records[1]).toMatchObject({
-      id: `TEST|jev-ai|${TRACK_VERSIONS["jev-ai"]}|2026-09-01|1`, barDate: "2026-09-01", atrPct: 2, outlook: "bullish",
+      id: `TEST|gemini-decision|${TRACK_VERSIONS["gemini-decision"]}|2026-09-01|1`, barDate: "2026-09-01", atrPct: 2, outlook: "bullish",
       stage: "right_triggered", stop: 96, target: 108, model: "custom/model",
     });
     expect(records[0].score).toBe(2.4);
@@ -91,14 +91,14 @@ describe("validation records", () => {
   });
 
   it("preserves immutable runs but chooses one primary daily sample", () => {
-    const [rule, jev] = recordsFromAnalysis(analysis(), 1);
-    const evaluated = { ...jev, outcome: evaluateOutcome(jev, candles, 5) };
+    const [rule, gemini] = recordsFromAnalysis(analysis(), 1);
+    const evaluated = { ...gemini, outcome: evaluateOutcome(gemini, candles, 5) };
     const merged = mergeValidationRecords([rule, evaluated], recordsFromAnalysis(analysis(), 9));
     expect(merged).toHaveLength(4);
-    expect(merged.find((record) => record.id === jev.id)).toMatchObject({ analyzedAt: 1, outcome: { evaluatedAt: 5 } });
-    expect(primarySamples(merged, "jev-ai")).toHaveLength(1);
-    expect(primarySamples(merged, "jev-ai")[0].analyzedAt).toBe(1);
-    expect(mergeValidationRecords([evaluated], [{ ...jev, stop: 80 }])[0].stop).toBe(96);
+    expect(merged.find((record) => record.id === gemini.id)).toMatchObject({ analyzedAt: 1, outcome: { evaluatedAt: 5 } });
+    expect(primarySamples(merged, "gemini-decision")).toHaveLength(1);
+    expect(primarySamples(merged, "gemini-decision")[0].analyzedAt).toBe(1);
+    expect(mergeValidationRecords([evaluated], [{ ...gemini, stop: 80 }])[0].stop).toBe(96);
   });
 
   it("does not count cached results again or pool incompatible versions", () => {
@@ -106,70 +106,70 @@ describe("validation records", () => {
     const first = recordsFromAnalysis(cached, 1);
     expect(mergeValidationRecords(first, recordsFromAnalysis(cached, 500))).toHaveLength(2);
     const record = first[1];
-    expect(primarySamples([{ ...record, trackVersion: "old" }, record], "jev-ai")).toEqual([record]);
-    expect(primarySamples([{ ...record, schemaVersion: undefined }], "jev-ai")).toEqual([]);
+    expect(primarySamples([{ ...record, trackVersion: "old" }, record], "gemini-decision")).toEqual([record]);
+    expect(primarySamples([{ ...record, schemaVersion: undefined }], "gemini-decision")).toEqual([]);
   });
 });
 
 describe("validation outcomes", () => {
   const [, base] = recordsFromAnalysis(analysis(), 1);
-  const jev: ValidationRecord = { ...base, executionPolicy: { version: "test", roundTripCostBps: 10,
+  const gemini: ValidationRecord = { ...base, executionPolicy: { version: "test", roundTripCostBps: 10,
     slippageBpsPerSide: 0, minimumHoldBars: 0, marketConstraintsVerified: true } };
 
   it("measures forward returns from the analysis price by trading bars", () => {
-    const outcome = evaluateOutcome(jev, candles, 5)!;
+    const outcome = evaluateOutcome(gemini, candles, 5)!;
     expect(outcome.returns).toEqual({ 3: 3, 5: 5, 10: 10, 20: 20 });
     expect(outcome).toMatchObject({ complete: true, barsElapsed: 20, plan: "target", planBars: 7, maxGainPct: 21 });
   });
 
   it("stays incomplete until the longest horizon has elapsed", () => {
-    const outcome = evaluateOutcome(jev, candles.slice(0, 6), 5)!;
+    const outcome = evaluateOutcome(gemini, candles.slice(0, 6), 5)!;
     expect(outcome.returns).toEqual({ 3: 3, 5: 5 });
     expect(outcome).toMatchObject({ complete: false, plan: "open" });
-    expect(evaluateOutcome({ ...jev, barDate: "2027-01-01" }, candles, 5)).toBeUndefined();
+    expect(evaluateOutcome({ ...gemini, barDate: "2027-01-01" }, candles, 5)).toBeUndefined();
   });
 
   it("does not invent the order when a bar spans both levels", () => {
     const wide = candles.map((candle, index) => (index === 1 ? { ...candle, low: 90, high: 120 } : candle));
-    expect(evaluateOutcome(jev, wide, 5)).toMatchObject({ execution: { status: "ambiguous", barsHeld: 1 } });
-    expect(evaluateOutcome(jev, wide, 5)?.plan).toBeUndefined();
+    expect(evaluateOutcome(gemini, wide, 5)).toMatchObject({ execution: { status: "ambiguous", barsHeld: 1 } });
+    expect(evaluateOutcome(gemini, wide, 5)?.plan).toBeUndefined();
   });
 
   it("judges an outlook against a volatility-sized band", () => {
-    expect(isOutlookCorrect(jev, 3.1)).toBe(true);
-    expect(isOutlookCorrect(jev, 2.9)).toBe(false);
-    expect(isOutlookCorrect({ ...jev, outlook: "neutral" }, -2.9)).toBe(true);
-    expect(isOutlookCorrect({ ...jev, outlook: undefined }, 9)).toBeUndefined();
+    expect(isOutlookCorrect(gemini, 3.1)).toBe(true);
+    expect(isOutlookCorrect(gemini, 2.9)).toBe(false);
+    expect(isOutlookCorrect({ ...gemini, outlook: "neutral" }, -2.9)).toBe(true);
+    expect(isOutlookCorrect({ ...gemini, outlook: undefined }, 9)).toBeUndefined();
   });
 
-  it("summarizes a track and Jev's calibration", () => {
+  it("summarizes a track and Gemini's calibration", () => {
     const records: ValidationRecord[] = [
-      { ...jev, outcome: evaluateOutcome(jev, candles, 5) },
-      { ...jev, id: "b", symbol: "SECOND", outlook: "bearish", score: 2, activeSetup: "none", outlookProbabilities: { bullish: 0.1, neutral: 0.2, bearish: 0.7 }, outcome: evaluateOutcome({ ...jev, activeSetup: "none" }, candles, 5) },
-      { ...jev, id: "c", symbol: "THIRD" },
+      { ...gemini, outcome: evaluateOutcome(gemini, candles, 5) },
+      { ...gemini, id: "b", symbol: "SECOND", outlook: "bearish", score: 2, activeSetup: "none", outlookProbabilities: { bullish: 0.1, neutral: 0.2, bearish: 0.7 }, outcome: evaluateOutcome({ ...gemini, activeSetup: "none" }, candles, 5) },
+      { ...gemini, id: "c", symbol: "THIRD" },
     ];
-    const stats = summarizeTrack("jev-ai", records);
+    const stats = summarizeTrack("gemini-decision", records);
     expect(stats).toMatchObject({ total: 3, evaluated: 2, outlookJudged: 2, outlookHitRate: 0.5 });
     expect(stats.byOutlook.bullish).toEqual({ count: 1, averageReturnPct: 10, upRate: 1 });
     expect(stats.byScore.low.count).toBe(1);
     expect(stats.plan).toMatchObject({ target: 1, stop: 0, winRate: 1 });
     expect(summarizeTrack("rule", records).total).toBe(0);
 
-    const calibration = jevCalibration(records);
+    const calibration = geminiCalibration(records);
     expect(calibration.find((bucket) => bucket.label === "60-80%")).toEqual({ label: "60-80%", count: 1, statedProbability: 0.7, actualUpRate: 1 });
     expect(calibration.find((bucket) => bucket.label === "<40%")).toMatchObject({ count: 1, actualUpRate: 1 });
   });
 
   it("requires the exact analysis bar and excludes unfinished future bars", () => {
-    expect(evaluateOutcome(jev, candles.slice(1), 5)).toBeUndefined();
+    expect(evaluateOutcome(gemini, candles.slice(1), 5)).toBeUndefined();
     const pending = candles.slice(0, 6).map((c, i) => ({ ...c, complete: i !== 5 }));
-    expect(evaluateOutcome(jev, pending, 5)?.returns).toEqual({ 3: 3 });
+    expect(evaluateOutcome(gemini, pending, 5)?.returns).toEqual({ 3: 3 });
   });
 
   it("calibrates the declared event rather than any positive return", () => {
-    const record = { ...jev, forecast: { ...jev.forecast!, horizon: 5 as const, bandPct: 6 },
-      outcome: evaluateOutcome(jev, candles, 5) };
-    expect(summarizeTrack("jev-ai", [record]).outlookHitRate).toBe(0);
-    expect(jevCalibration([record]).find(b => b.count)?.actualUpRate).toBe(0);
+    const record = { ...gemini, forecast: { ...gemini.forecast!, horizon: 5 as const, bandPct: 6 },
+      outcome: evaluateOutcome(gemini, candles, 5) };
+    expect(summarizeTrack("gemini-decision", [record]).outlookHitRate).toBe(0);
+    expect(geminiCalibration([record]).find(b => b.count)?.actualUpRate).toBe(0);
   });
 });

@@ -204,8 +204,8 @@ export function analyzeRsi(values: number[], index: number, provisional: boolean
 export interface EmaSignal extends SignalBase {
   order: "bullish" | "bearish" | "mixed" | "unknown";
   pricePosition: "above_all" | "below_all" | "inside" | "unknown";
-  slopes: Record<"ema5" | "ema10" | "ema20" | "ema60", Direction | "unknown">;
-  values: Partial<Record<"ema5" | "ema10" | "ema20" | "ema60", number>>;
+  slopes: Partial<Record<"ema5" | "ema10" | "ema20" | "ema60" | "ema120" | "ema200", Direction | "unknown">>;
+  values: Partial<Record<"ema5" | "ema10" | "ema20" | "ema60" | "ema120" | "ema200", number>>;
 }
 
 interface EmaInput {
@@ -214,12 +214,14 @@ interface EmaInput {
   ema10: number[];
   ema20: number[];
   ema60: number[];
+  ema120?: number[];
+  ema200?: number[];
   index: number;
   provisional: boolean;
 }
 
 export function analyzeEma(input: EmaInput): EmaSignal {
-  const series = { ema5: input.ema5, ema10: input.ema10, ema20: input.ema20, ema60: input.ema60 };
+  const series = { ema5: input.ema5, ema10: input.ema10, ema20: input.ema20, ema60: input.ema60, ema120: input.ema120 ?? [], ema200: input.ema200 ?? [] };
   const values = Object.fromEntries(
     Object.entries(series)
       .map(([key, value]) => [key, finiteAt(value, input.index)])
@@ -230,7 +232,7 @@ export function analyzeEma(input: EmaInput): EmaSignal {
     Object.entries(series).map(([key, value]) => {
       const current = finiteAt(value, input.index);
       const previous = finiteAt(value, input.index - 1);
-      return [key, current === undefined ? "unknown" : direction(current, previous)];
+      return [key, current === undefined || previous === undefined ? "unknown" : direction(current, previous)];
     })
   ) as EmaSignal["slopes"];
 

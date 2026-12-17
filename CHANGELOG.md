@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 - 2026-12-17
+
+- Replace Jev with Gemini Decision 2. Evaluate scenarios on shared evidence, then compare complete plans using the evidence and first-round answers. Store separate 5- and 10-session forecasts and the questionnaire version.
+- Include EMA120 and EMA200 in all three modes and chart overlays when history permits. Use weekly indicators on weekly charts and request longer weekly histories.
+- Invalidate earlier report caches and separate new validation results from prior decision versions.
+
 ## 0.8.4 - 2026-12-15
 
 - Separate rule baselines from model decisions in new validation records. Check confirmed sides against actions and preserve model payoff judgments in simulations.

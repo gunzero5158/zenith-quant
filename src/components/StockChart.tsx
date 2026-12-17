@@ -33,6 +33,8 @@ interface StockChartProps {
     ema10: number[];
     ema20: number[];
     ema60: number[];
+    ema120: number[];
+    ema200: number[];
     bollUpper: number[];
     bollMiddle: number[];
     bollLower: number[];
@@ -44,6 +46,7 @@ interface StockChartProps {
     kdjJ: number[];
     rsi: number[];
   };
+  weekly?: boolean;
   patterns: Pick<PatternResult,
     "tdSequential" | "fibonacciLevels" | "activePatterns" | "isDoubleBottom" | "isCupAndHandle"
   >;
@@ -81,7 +84,7 @@ const getSeriesPriceAt = (series: ISeriesApi<SeriesType>, param: MouseEventParam
   return 0;
 };
 
-function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language = "zh-CN" }: StockChartProps) {
+function StockChart({ candles, indicators, weekly, patterns, sr, wave, isRedUp, language = "zh-CN" }: StockChartProps) {
   const priceContainerRef = useRef<HTMLDivElement>(null);
   const indContainerRef = useRef<HTMLDivElement>(null);
 
@@ -247,7 +250,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
     const labels = chartLabels(language);
 
     // TD signals
-    patterns.tdSequential.forEach((val, idx) => {
+    if (!weekly) patterns.tdSequential.forEach((val, idx) => {
       if (idx < candles.length) {
         const time = times[idx];
         if (val === 9) {
@@ -271,7 +274,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
     });
 
     // Double bottom or Cup handle breakouts
-    if (patterns.isDoubleBottom) {
+    if (!weekly && patterns.isDoubleBottom) {
       const lastCandleTime = times[candles.length - 1];
       markers.push({
         time: lastCandleTime,
@@ -282,7 +285,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
       });
     }
 
-    if (patterns.isCupAndHandle) {
+    if (!weekly && patterns.isCupAndHandle) {
       const lastCandleTime = times[candles.length - 1];
       markers.push({
         time: lastCandleTime,
@@ -293,7 +296,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
       });
     }
 
-    if (patterns.activePatterns && patterns.activePatterns.length > 0) {
+    if (!weekly && patterns.activePatterns && patterns.activePatterns.length > 0) {
       const lastCandleTime = times[candles.length - 1];
       patterns.activePatterns.slice(0, 3).forEach((pattern) => {
         if (pattern.key === "doubleBottom" || pattern.key === "cupAndHandle") return;
@@ -308,7 +311,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
     }
 
     // Wave points
-    wave.wavePoints.forEach((wp) => {
+    if (!weekly) wave.wavePoints.forEach((wp) => {
       if (wp.index >= 0 && wp.index < candles.length) {
         const time = times[wp.index];
         markers.push({
@@ -412,6 +415,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
   }, [
     candles,
     times,
+    weekly,
     patterns.activePatterns,
     patterns.fibonacciLevels,
     patterns.isCupAndHandle,
@@ -446,6 +450,12 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
       ema20Series.setData(mapIndicatorData(times, indicators.ema20));
       ema60Series.setData(mapIndicatorData(times, indicators.ema60));
 
+      for (const [period, color, values] of [[120, "#bc8cff", indicators.ema120], [200, "#f4f5fb", indicators.ema200]] as const) {
+        if (!values?.some(Number.isFinite)) continue;
+        const line = priceChart.addSeries(LineSeries, { color, lineWidth: 2, title: "EMA " + period });
+        line.setData(mapIndicatorData(times, values));
+        overlaySeries.push(line);
+      }
       overlaySeries.push(ema5Series, ema10Series, ema20Series, ema60Series);
     }
 
@@ -477,6 +487,8 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
     indicators.ema10,
     indicators.ema20,
     indicators.ema60,
+    indicators.ema120,
+    indicators.ema200,
     indicators.bollUpper,
     indicators.bollMiddle,
     indicators.bollLower,
@@ -628,7 +640,7 @@ function StockChart({ candles, indicators, patterns, sr, wave, isRedUp, language
             onClick={() => setShowEMA(!showEMA)}
             style={{ ...styles.btn, backgroundColor: showEMA ? "#2962ff" : "#2a2e39" }}
           >
-            EMA (5/10/20/60)
+            EMA (5/10/20/60/120/200)
           </button>
           <button
             onClick={() => setShowBOLL(!showBOLL)}

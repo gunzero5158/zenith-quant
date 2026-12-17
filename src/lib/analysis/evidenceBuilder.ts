@@ -108,7 +108,7 @@ function addTechnicalFrame(items: EvidenceItem[], frame: TechnicalFrameEvidence 
   if (!frame) return;
 
   if (frame.ema?.available) {
-    items.push(item("ema", timeframe, `${timeframe}.ema.${frame.ema.order}`, frame.ema.order === "mixed" || frame.ema.order === "unknown" ? "neutral" : frame.ema.order, frame.ema.order, `EMA order is ${frame.ema.order}; price is ${frame.ema.pricePosition}.`, provisional, {
+    items.push(item("ema", timeframe, `${timeframe}.ema.${frame.ema.order}`, frame.ema.order === "mixed" || frame.ema.order === "unknown" ? "neutral" : frame.ema.order, frame.ema.order, `EMA 5/10/20/60 order is ${frame.ema.order}; price is ${frame.ema.pricePosition} for this group. EMA120: ${frame.ema.values.ema120 ?? "unavailable"}, EMA200: ${frame.ema.values.ema200 ?? "unavailable"}.`, provisional, {
       values: {
         order: frame.ema.order,
         pricePosition: frame.ema.pricePosition,
@@ -116,10 +116,14 @@ function addTechnicalFrame(items: EvidenceItem[], frame: TechnicalFrameEvidence 
         ema10: frame.ema.values.ema10 ?? 0,
         ema20: frame.ema.values.ema20 ?? 0,
         ema60: frame.ema.values.ema60 ?? 0,
-        ema5Slope: frame.ema.slopes.ema5,
-        ema10Slope: frame.ema.slopes.ema10,
-        ema20Slope: frame.ema.slopes.ema20,
-        ema60Slope: frame.ema.slopes.ema60,
+        ema5Slope: frame.ema.slopes.ema5 ?? "unknown",
+        ema10Slope: frame.ema.slopes.ema10 ?? "unknown",
+        ema20Slope: frame.ema.slopes.ema20 ?? "unknown",
+        ema60Slope: frame.ema.slopes.ema60 ?? "unknown",
+        ema120: frame.ema.values.ema120 ?? "unavailable",
+        ema200: frame.ema.values.ema200 ?? "unavailable",
+        ema120Slope: frame.ema.slopes.ema120 ?? "unknown",
+        ema200Slope: frame.ema.slopes.ema200 ?? "unknown",
       },
     }));
   }

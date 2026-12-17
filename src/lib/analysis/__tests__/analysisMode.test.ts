@@ -9,7 +9,7 @@ describe("analysis mode", () => {
   it("accepts only the supported modes", () => {
     expect(isAnalysisMode("rule-ai")).toBe(true);
     expect(isAnalysisMode("ai-native")).toBe(true);
-    expect(isAnalysisMode("jev-ai")).toBe(true);
+    expect(isAnalysisMode("gemini-decision")).toBe(true);
     expect(isAnalysisMode("rules")).toBe(false);
     expect(isAnalysisMode(undefined)).toBe(false);
   });
@@ -19,6 +19,6 @@ describe("analysis mode", () => {
     expect(canUseMockMarketData("rule-ai", false)).toBe(false);
     expect(canUseMockMarketData("rule-ai", undefined)).toBe(false);
     expect(canUseMockMarketData("ai-native", true)).toBe(false);
-    expect(canUseMockMarketData("jev-ai", true)).toBe(false);
+    expect(canUseMockMarketData("gemini-decision", true)).toBe(false);
   });
 });

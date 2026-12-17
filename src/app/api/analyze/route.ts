@@ -55,15 +55,9 @@ import { fetchYahooJsonViaWindows } from "@/lib/analysis/windowsHttpFallback";
 import { AI_NATIVE_SYSTEM_BOUNDARY, buildAiNativeAnalystPrompt } from "@/lib/analysis/aiNativeAnalysisPrompt";
 import { validateAiAnalysisResult, toLegacyAiScoreDetail, type AiStrategyAdvice } from "@/lib/analysis/aiAnalysisResult";
 import { composeAiNativeReport } from "@/lib/analysis/aiNativeReportComposition";
-import {
-  buildJevDecisionRequest,
-  resolveJevReadings,
-  withJevReadings,
-} from "@/lib/analysis/jevDecision";
-import { buildJevReadingsSection } from "@/lib/analysis/jevReadingsReport";
-import { JevConfig, requestJevDecision } from "@/lib/analysis/jevClient";
-import { requestConsistentJevDecision } from "@/lib/analysis/jevPipeline";
-import { buildJevReportPrompt, JEV_REPORT_SYSTEM_BOUNDARY, mergeJevDecisionWithReport } from "@/lib/analysis/jevReportPrompt";
+import { requestGeminiDecision, recentSeries } from "@/lib/analysis/geminiDecision";
+import type { GeminiConfig } from "@/lib/analysis/geminiClient";
+import { buildGeminiReportPrompt, GEMINI_REPORT_SYSTEM_BOUNDARY, mergeGeminiDecisionWithReport } from "@/lib/analysis/geminiReportPrompt";
 
 export const maxDuration = 300;
 
@@ -86,16 +80,41 @@ const EAST_MONEY_MAX_HOSTS_PER_REQUEST = 3;
 const EAST_MONEY_MAX_TIMEOUT_HOSTS = 2; // a timeout is a strong signal: try at most one more host
 const EAST_MONEY_OVERALL_BUDGET_MS = 10000;
 const EAST_MONEY_DAILY_CANDLE_LIMIT = 320;
-const EAST_MONEY_WEEKLY_CANDLE_LIMIT = 180;
+const EAST_MONEY_WEEKLY_CANDLE_LIMIT = 300;
 
 const SUPPORTED_LANGUAGES = ["zh-CN", "zh-TW", "en", "ja"];
 
 // Per-instance cache for normalized market data and its derived technical snapshot.
+function chartFrame(frame: Parameters<typeof recentSeries>[0]): TechnicalIndicators {
+  return {
+    ema5: frame.ema5,
+    ema10: frame.ema10,
+    ema20: frame.ema20,
+    ema60: frame.ema60,
+    ema120: frame.ema120,
+    ema200: frame.ema200,
+    bollUpper: frame.boll.upper,
+    bollMiddle: frame.boll.middle,
+    bollLower: frame.boll.lower,
+    macdDif: frame.macd.dif,
+    macdDea: frame.macd.dea,
+    macdHist: frame.macd.hist,
+    kdjK: frame.kdj.k,
+    kdjD: frame.kdj.d,
+    kdjJ: frame.kdj.j,
+    rsi: frame.rsi,
+    atr: frame.atr,
+    ichimoku: frame.ichimoku,
+  };
+}
+
 interface TechnicalIndicators {
   ema5: number[];
   ema10: number[];
   ema20: number[];
   ema60: number[];
+  ema120: number[];
+  ema200: number[];
   bollUpper: number[];
   bollMiddle: number[];
   bollLower: number[];
@@ -116,6 +135,8 @@ interface CacheEntry {
     dailyCandles: Candle[];
     weeklyCandles: Candle[];
     indicators: TechnicalIndicators;
+    weeklyIndicators: TechnicalIndicators;
+    series: {daily: ReturnType<typeof recentSeries>; weekly: ReturnType<typeof recentSeries>};
     patterns: PatternResult;
     wave: WaveAnalysisResult;
     chanlun: ChanLunResult;
@@ -229,13 +250,13 @@ function isYahooHistoricalCandle(candle: YahooHistoricalCandle): candle is Requi
 async function fetchYahooSdkMarketData(symbol: string): Promise<MarketDataResult> {
   const oneYearAgo = new Date();
   oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-  const threeYearsAgo = new Date();
-  threeYearsAgo.setFullYear(threeYearsAgo.getFullYear() - 3);
+  const fiveYearsAgo = new Date();
+  fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
   const today = new Date();
   const [quote, dailyRaw, weeklyRaw] = await Promise.all([
     yahooFinance.quote(symbol) as Promise<YahooQuote>,
     yahooFinance.historical(symbol, { period1: oneYearAgo, period2: today, interval: "1d" }) as Promise<YahooHistoricalCandle[]>,
-    yahooFinance.historical(symbol, { period1: threeYearsAgo, period2: today, interval: "1wk" }) as Promise<YahooHistoricalCandle[]>,
+    yahooFinance.historical(symbol, { period1: fiveYearsAgo, period2: today, interval: "1wk" }) as Promise<YahooHistoricalCandle[]>,
   ]);
   const dailyCandles = dailyRaw.filter(isYahooHistoricalCandle).map((candle) => ({
     date: candle.date,
@@ -493,10 +514,10 @@ export async function POST(request: Request) {
   const reportDeadline = Date.now() + 270_000;
   try {
     const body = await request.json();
-    const { symbol, llmConfig, jevConfig, language, useFallback, quoteSnapshot, analysisMode: requestedAnalysisMode } = body as {
+    const { symbol, llmConfig, geminiConfig, language, useFallback, quoteSnapshot, analysisMode: requestedAnalysisMode } = body as {
       symbol: string;
       llmConfig?: LLMConfig;
-      jevConfig?: JevConfig;
+      geminiConfig?: GeminiConfig;
       language?: string;
       useFallback?: boolean;
       quoteSnapshot?: unknown;
@@ -512,8 +533,8 @@ export async function POST(request: Request) {
     if (llmConfig !== undefined && llmConfig !== null && (typeof llmConfig !== "object" || Array.isArray(llmConfig))) {
       return NextResponse.json({ error: "Invalid llmConfig: expected an object" }, { status: 400 });
     }
-    if (jevConfig !== undefined && jevConfig !== null && (typeof jevConfig !== "object" || Array.isArray(jevConfig))) {
-      return NextResponse.json({ error: "Invalid jevConfig: expected an object" }, { status: 400 });
+    if (geminiConfig !== undefined && geminiConfig !== null && (typeof geminiConfig !== "object" || Array.isArray(geminiConfig))) {
+      return NextResponse.json({ error: "Invalid geminiConfig: expected an object" }, { status: 400 });
     }
     if (requestedAnalysisMode !== undefined && !isAnalysisMode(requestedAnalysisMode)) {
       return NextResponse.json({ error: "Invalid analysisMode" }, { status: 400 });
@@ -529,12 +550,12 @@ export async function POST(request: Request) {
           : "纯 LLM 分析需要 API Key，请先在大模型配置中完成设置。";
       return NextResponse.json({ error: message }, { status: 400 });
     }
-    if (analysisMode === "jev-ai" && (!jevConfig?.apiKey || !llmConfig?.apiKey)) {
+    if (analysisMode === "gemini-decision" && (!geminiConfig?.apiKey || !llmConfig?.apiKey)) {
       const message = effectiveLang === "en"
-        ? "Jev Decision mode requires both a Jev API key and an LLM API key. Configure them in Settings."
+        ? "Gemini Decision mode requires both a Gemini API key and an LLM API key. Configure them in Settings."
         : effectiveLang === "ja"
-          ? "Jev 判定モードには Jev の API キーと LLM の API キーの両方が必要です。設定で構成してください。"
-          : "Jev 决策模式需要同时配置 Jev API Key 和大模型 API Key，请先在设置中完成配置。";
+          ? "Gemini 判定モードには Gemini の API キーと LLM の API キーの両方が必要です。設定で構成してください。"
+          : "Gemini 决策模式需要同时配置 Gemini API Key 和大模型 API Key，请先在设置中完成配置。";
       return NextResponse.json({ error: message }, { status: 400 });
     }
 
@@ -654,24 +675,9 @@ export async function POST(request: Request) {
           changePercent,
           companyName,
           companyNameEn,
-          indicators: {
-            ema5: engine.daily.ema5,
-            ema10: engine.daily.ema10,
-            ema20: engine.daily.ema20,
-            ema60: engine.daily.ema60,
-            bollUpper: engine.daily.boll.upper,
-            bollMiddle: engine.daily.boll.middle,
-            bollLower: engine.daily.boll.lower,
-            macdDif: engine.daily.macd.dif,
-            macdDea: engine.daily.macd.dea,
-            macdHist: engine.daily.macd.hist,
-            kdjK: engine.daily.kdj.k,
-            kdjD: engine.daily.kdj.d,
-            kdjJ: engine.daily.kdj.j,
-            rsi: engine.daily.rsi,
-            atr: engine.daily.atr,
-            ichimoku: engine.daily.ichimoku,
-          },
+          indicators: chartFrame(engine.daily),
+          weeklyIndicators: chartFrame(engine.weekly),
+          series: {daily: recentSeries(engine.daily), weekly: recentSeries(engine.weekly)},
           patterns: engine.patterns,
           wave: engine.wave,
           chanlun: engine.chanlun,
@@ -758,6 +764,7 @@ export async function POST(request: Request) {
           dailyCandles: techData.dailyCandles,
           weeklyCandles: techData.weeklyCandles,
           indicators: techData.indicators,
+          weeklyIndicators: techData.weeklyIndicators,
           patterns: techData.patterns,
           wave: techData.wave,
           chanlun: techData.chanlun,
@@ -783,24 +790,12 @@ export async function POST(request: Request) {
       }
     }
 
-    if (analysisMode === "jev-ai") {
-      let stage: "jev" | "report" = "jev";
+    if (analysisMode === "gemini-decision") {
+      let stage: "gemini" | "report" = "gemini";
       try {
-        // Parallel Jev answers cannot see each other, so the judgments run in three
-        // dependent steps: read every signal, then outlook and stage, then the rest.
-        const bareRequest = buildJevDecisionRequest({
-          snapshot: techData.snapshot,
-          dailyCandles: techData.dailyCandles,
-          weeklyCandles: techData.weeklyCandles,
-        });
-        const readingResponse = await requestJevDecision(bareRequest.state, bareRequest.readingQuestions, jevConfig!, reportDeadline);
-        const readings = resolveJevReadings(readingResponse.answers, bareRequest);
-        const jevRequest = withJevReadings(bareRequest, readings);
-        const jevResponse = await requestConsistentJevDecision(jevRequest, readings, jevConfig!, reportDeadline);
-        const decision = jevResponse.decision;
-
+        const decision = await requestGeminiDecision(techData, geminiConfig!, reportDeadline);
         stage = "report";
-        const prompt = buildJevReportPrompt({
+        const prompt = buildGeminiReportPrompt({
           snapshot: techData.snapshot,
           decision,
           dailyCandles: techData.dailyCandles,
@@ -809,8 +804,8 @@ export async function POST(request: Request) {
           currencySymbol,
         });
         const lang = effectiveLang as "zh-CN" | "zh-TW" | "en" | "ja";
-        const aiResult = await requestValidatedReport(prompt, llmConfig!, JEV_REPORT_SYSTEM_BOUNDARY,
-          value => validateAiAnalysisResult(mergeJevDecisionWithReport(decision, value, lang), techData.snapshot, lang), reportDeadline);
+        const aiResult = await requestValidatedReport(prompt, llmConfig!, GEMINI_REPORT_SYSTEM_BOUNDARY,
+          value => validateAiAnalysisResult(mergeGeminiDecisionWithReport(decision, value, lang), techData.snapshot, lang), reportDeadline);
         const report = composeAiNativeReport(aiResult, effectiveLang);
 
         return NextResponse.json({
@@ -826,11 +821,12 @@ export async function POST(request: Request) {
           // The deterministic rule result costs nothing here and lets every analysis
           // add a sample to the rule track of the validation log.
           ruleBaseline: techData.entryAssessment,
-          jevDecision: { ...decision, model: jevResponse.model, usage: [readingResponse.usage, ...jevResponse.usage] },
+          geminiDecision: decision,
           dataQuality: techData.snapshot.dataQuality,
           dailyCandles: techData.dailyCandles,
           weeklyCandles: techData.weeklyCandles,
           indicators: techData.indicators,
+          weeklyIndicators: techData.weeklyIndicators,
           patterns: techData.patterns,
           wave: techData.wave,
           chanlun: techData.chanlun,
@@ -838,7 +834,7 @@ export async function POST(request: Request) {
           volumeAnalysis: techData.volumeAnalysis,
           reportOverview: replaceDollarPriceSymbols(report.overview, currencySymbol),
           reportRecommendation: replaceDollarPriceSymbols(report.recommendation, currencySymbol),
-          reportTechnical: `${replaceDollarPriceSymbols(report.technicalAnalysis, currencySymbol)}\n\n${buildJevReadingsSection(readings, techData.snapshot, lang)}`,
+          reportTechnical: replaceDollarPriceSymbols(report.technicalAnalysis, currencySymbol),
           isLLMUsed: true,
           isMock: false,
           dataSource: techData.dataSource,
@@ -846,18 +842,18 @@ export async function POST(request: Request) {
           analysisMode,
         });
       } catch (err: unknown) {
-        console.error(`Jev Decision analysis failed at the ${stage} stage:`, err);
-        const prefix = stage === "jev"
+        console.error(`Gemini Decision analysis failed at the ${stage} stage:`, err);
+        const prefix = stage === "gemini"
           ? effectiveLang === "en"
-            ? "Jev decision failed"
+            ? "Gemini decision failed"
             : effectiveLang === "ja"
-              ? "Jev の判断に失敗しました"
-              : "Jev 决策失败"
+              ? "Gemini の判断に失敗しました"
+              : "Gemini 决策失败"
           : effectiveLang === "en"
-            ? "Jev decision succeeded, but the LLM report failed"
+            ? "Gemini decision succeeded, but the LLM report failed"
             : effectiveLang === "ja"
-              ? "Jev の判断は成功しましたが、LLM レポートの生成に失敗しました"
-              : "Jev 决策已完成，但大模型报告生成失败";
+              ? "Gemini の判断は成功しましたが、LLM レポートの生成に失敗しました"
+              : "Gemini 决策已完成，但大模型报告生成失败";
         return NextResponse.json({ error: `${prefix}: ${summarizeLLMError(err)}` }, { status: 502 });
       }
     }
@@ -995,6 +991,7 @@ export async function POST(request: Request) {
       dailyCandles: techData.dailyCandles,
       weeklyCandles: techData.weeklyCandles,
       indicators: techData.indicators,
+      weeklyIndicators: techData.weeklyIndicators,
       patterns: techData.patterns,
       wave: techData.wave,
       chanlun: techData.chanlun,
@@ -1041,7 +1038,7 @@ async function fetchYahooChartCandles(symbol: string): Promise<{
 }> {
   const [daily, weekly] = await Promise.all([
     fetchYahooChartRange(symbol, "1y", "1d"),
-    fetchYahooChartRange(symbol, "3y", "1wk"),
+    fetchYahooChartRange(symbol, "5y", "1wk"),
   ]);
 
   if (daily.candles.length < MIN_REAL_DAILY_CANDLES) {
@@ -1066,7 +1063,7 @@ async function fetchYahooChartCandles(symbol: string): Promise<{
 
 async function fetchYahooChartRange(
   symbol: string,
-  range: "1y" | "3y",
+  range: "1y" | "5y",
   interval: "1d" | "1wk"
 ): Promise<{ candles: Candle[]; meta: NonNullable<NonNullable<YahooChartResponse["chart"]>["result"]>[number]["meta"] & {} }> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`;

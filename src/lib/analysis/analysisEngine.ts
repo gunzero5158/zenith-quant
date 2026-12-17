@@ -40,11 +40,13 @@ export interface AnalysisEngineInput {
   language?: string;
 }
 
-interface CalculatedFrame {
+export interface CalculatedFrame {
   ema5: number[];
   ema10: number[];
   ema20: number[];
   ema60: number[];
+  ema120: number[];
+  ema200: number[];
   boll: ReturnType<typeof calculateBOLL>;
   macd: ReturnType<typeof calculateMACD>;
   kdj: ReturnType<typeof calculateKDJ>;
@@ -78,6 +80,8 @@ function calculateFrame(candles: Candle[]): CalculatedFrame {
     ema10: calculateEMA(candles, 10),
     ema20: calculateEMA(candles, 20),
     ema60: calculateEMA(candles, 60),
+    ema120: calculateEMA(candles, 120),
+    ema200: calculateEMA(candles, 200),
     boll: calculateBOLL(candles, 20, 2),
     macd: calculateMACD(candles, 12, 26, 9),
     kdj: calculateKDJ(candles, 9, 3, 3),
@@ -92,7 +96,7 @@ function frameEvidence(frame: CalculatedFrame, candles: Candle[], provisional: b
   const index = candles.length - 1;
   const price = candles[index]?.close ?? Number.NaN;
   return {
-    ema: analyzeEma({ price, ema5: frame.ema5, ema10: frame.ema10, ema20: frame.ema20, ema60: frame.ema60, index, provisional }),
+    ema: analyzeEma({ price, ema5: frame.ema5, ema10: frame.ema10, ema20: frame.ema20, ema60: frame.ema60, ema120: frame.ema120, ema200: frame.ema200, index, provisional }),
     boll: analyzeBoll({ price, middle: frame.boll.middle, upper: frame.boll.upper, lower: frame.boll.lower, index, provisional }),
     ichimoku: analyzeIchimoku({
       price,
@@ -152,7 +156,7 @@ export function runAnalysisEngine(input: AnalysisEngineInput): AnalysisEngineRes
     latestFinite(daily.ema20),
     latestFinite(daily.ema60),
     latestFinite(daily.boll.upper),
-    latestFinite(daily.boll.lower)
+    latestFinite(daily.boll.lower), latestFinite(daily.ema120), latestFinite(daily.ema200)
   );
   const candlesticks = detectCandlestickPatterns(
     dailyCandles,
@@ -165,7 +169,7 @@ export function runAnalysisEngine(input: AnalysisEngineInput): AnalysisEngineRes
   const priorIndex = dailyCandles.length - 2;
   const priorLevels = priorIndex >= 0 ? calculateSupportResistance(
     dailyCandles.slice(0, -1), dailyCandles[priorIndex].close,
-    daily.ema20[priorIndex], daily.ema60[priorIndex], daily.boll.upper[priorIndex], daily.boll.lower[priorIndex],
+    daily.ema20[priorIndex], daily.ema60[priorIndex], daily.boll.upper[priorIndex], daily.boll.lower[priorIndex], daily.ema120[priorIndex], daily.ema200[priorIndex],
   ).typedLevels ?? [] : [];
   const priceAction = buildPriceActionFacts(dailyCandles, priorLevels, latestFinite(daily.atr), dataQuality.dailyBarComplete);
   const evidenceInput: EvidenceBuilderInput = {

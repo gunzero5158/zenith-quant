@@ -13,7 +13,7 @@ export function createReportCacheStore<T>(getStorage: () => Store) {
     try {
       const value: unknown = JSON.parse(getStorage().getItem(INDEX) ?? "[]");
       return Array.isArray(value) ? [...new Set(value.filter((id): id is string =>
-        typeof id === "string" && /^(rule-ai|ai-native|jev-ai):/.test(id)))] : [];
+        typeof id === "string" && /^(rule-ai|ai-native|gemini-decision):/.test(id)))] : [];
     } catch { return []; }
   };
   const removeId = (id: string) => {

@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { LLMConfig } from "@/lib/analysis/llmProxy";
 import { AnalysisMode } from "@/lib/analysis/analysisMode";
-import type { JevConfig } from "@/lib/analysis/jevClient";
+import type { GeminiConfig } from "@/lib/analysis/geminiClient";
 import {
   AppLanguage,
   EffectiveLanguage,
@@ -15,7 +15,7 @@ import {
 interface SettingsModalProps {
   isOpen: boolean;
   initialConfig: LLMConfig;
-  initialJevConfig: JevConfig;
+  initialGeminiConfig: GeminiConfig;
   appLanguage: AppLanguage;
   onLanguageChange: (lang: AppLanguage) => void;
   analysisMode: AnalysisMode;
@@ -23,14 +23,14 @@ interface SettingsModalProps {
   onToggleFallback: () => void;
   effectiveLang: EffectiveLanguage;
   t: TranslationStrings;
-  onSave: (config: LLMConfig, jevConfig: JevConfig) => void;
+  onSave: (config: LLMConfig, geminiConfig: GeminiConfig) => void;
   onClose: () => void;
 }
 
 export default function SettingsModal({
   isOpen,
   initialConfig,
-  initialJevConfig,
+  initialGeminiConfig,
   appLanguage,
   onLanguageChange,
   analysisMode,
@@ -44,16 +44,16 @@ export default function SettingsModal({
   // Form fields live in local state to avoid re-rendering the whole page on
   // every keystroke; the config is committed to the parent only on save.
   const [config, setConfig] = useState<LLMConfig>(initialConfig);
-  const [jevConfig, setJevConfig] = useState<JevConfig>(initialJevConfig);
+  const [geminiConfig, setGeminiConfig] = useState<GeminiConfig>(initialGeminiConfig);
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSave(config, {
-      apiKey: jevConfig.apiKey.trim(),
-      baseUrl: jevConfig.baseUrl?.trim(),
-      modelName: jevConfig.modelName?.trim(),
+      apiKey: geminiConfig.apiKey.trim(),
+      baseUrl: geminiConfig.baseUrl?.trim(),
+      modelName: geminiConfig.modelName?.trim(),
     });
   };
 
@@ -136,40 +136,40 @@ export default function SettingsModal({
             />
           </div>
 
-          <div style={styles.jevSection}>
+          <div style={styles.geminiSection}>
             <div style={styles.fallbackCopy}>
-              <span style={styles.fallbackTitle}>{t.jevSectionTitle}</span>
-              <span style={styles.fallbackDescription}>{t.jevSectionDesc}</span>
+              <span style={styles.fallbackTitle}>{t.geminiSectionTitle}</span>
+              <span style={styles.fallbackDescription}>{t.geminiSectionDesc}</span>
             </div>
             <div style={styles.formGroup}>
-              <label style={styles.label}>{t.jevApiKeyLabel}</label>
+              <label style={styles.label}>{t.geminiApiKeyLabel}</label>
               <input
                 type="password"
-                required={analysisMode === "jev-ai"}
+                required={analysisMode === "gemini-decision"}
                 placeholder="API Key"
-                value={jevConfig.apiKey}
-                onChange={(e) => setJevConfig({ ...jevConfig, apiKey: e.target.value })}
+                value={geminiConfig.apiKey}
+                onChange={(e) => setGeminiConfig({ ...geminiConfig, apiKey: e.target.value })}
                 style={styles.input}
               />
             </div>
-            <div style={styles.jevRow}>
+            <div style={styles.geminiRow}>
               <div style={{ ...styles.formGroup, flex: 2, minWidth: 0 }}>
-                <label style={styles.label}>{t.jevBaseUrlLabel}</label>
+                <label style={styles.label}>{t.geminiBaseUrlLabel}</label>
                 <input
                   type="text"
-                  placeholder="https://api.typesafe.ai"
-                  value={jevConfig.baseUrl ?? ""}
-                  onChange={(e) => setJevConfig({ ...jevConfig, baseUrl: e.target.value })}
+                  placeholder="https://generativelanguage.googleapis.com"
+                  value={geminiConfig.baseUrl ?? ""}
+                  onChange={(e) => setGeminiConfig({ ...geminiConfig, baseUrl: e.target.value })}
                   style={styles.input}
                 />
               </div>
               <div style={{ ...styles.formGroup, flex: 1, minWidth: 0 }}>
-                <label style={styles.label}>{t.jevModelLabel}</label>
+                <label style={styles.label}>{t.geminiModelLabel}</label>
                 <input
                   type="text"
-                  placeholder="jev-latest"
-                  value={jevConfig.modelName ?? ""}
-                  onChange={(e) => setJevConfig({ ...jevConfig, modelName: e.target.value })}
+                  placeholder="gemini-decision-2"
+                  value={geminiConfig.modelName ?? ""}
+                  onChange={(e) => setGeminiConfig({ ...geminiConfig, modelName: e.target.value })}
                   style={styles.input}
                 />
               </div>
@@ -291,7 +291,7 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: "6px",
     padding: "10px 12px",
   },
-  jevSection: {
+  geminiSection: {
     display: "flex",
     flexDirection: "column",
     gap: "10px",
@@ -300,7 +300,7 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: "6px",
     padding: "10px 12px",
   },
-  jevRow: { display: "flex", gap: "10px" },
+  geminiRow: { display: "flex", gap: "10px" },
   fallbackCopy: { display: "flex", flexDirection: "column", gap: "2px", flex: 1 },
   fallbackTitle: { fontSize: "13px", fontWeight: 700, color: "#ffffff" },
   fallbackDescription: { fontSize: "11px", color: "#787b86", lineHeight: 1.4 },

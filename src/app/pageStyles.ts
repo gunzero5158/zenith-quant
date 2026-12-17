@@ -60,7 +60,7 @@ export const styles: Record<string, CSSProperties> = {
     borderColor: "rgba(251, 191, 36, 0.58)",
     color: "#fcd34d",
   },
-  jevModeButtonActive: {
+  geminiModeButtonActive: {
     backgroundColor: "rgba(167, 139, 250, 0.14)",
     borderColor: "rgba(167, 139, 250, 0.58)",
     color: "#c4b5fd",
@@ -372,7 +372,7 @@ export const styles: Record<string, CSSProperties> = {
     flexWrap: "wrap",
     justifyContent: "center",
   },
-  jevProbabilityBar: {
+  geminiProbabilityBar: {
     display: "flex",
     width: "min(100%, 240px)",
     height: "6px",

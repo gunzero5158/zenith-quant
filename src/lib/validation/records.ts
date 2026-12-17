@@ -7,7 +7,7 @@ import { DECISION_VERSION } from "../analysis/opportunities";
 import type { ExecutionOutcome, ExecutionPolicy } from "./tradeExecution";
 import { executionPolicyFor } from "./executionPolicy";
 
-export type ValidationTrack = "rule" | "rule-ai" | "ai-native" | "jev-ai";
+export type ValidationTrack = "rule" | "rule-ai" | "ai-native" | "gemini-decision";
 export type ValidationOutlook = "bullish" | "neutral" | "bearish";
 
 // Bump a track's version whenever its decision logic changes, so results from
@@ -16,7 +16,7 @@ export const TRACK_VERSIONS: Record<ValidationTrack, string> = {
   rule: DECISION_VERSION,
   "rule-ai": DECISION_VERSION,
   "ai-native": DECISION_VERSION,
-  "jev-ai": DECISION_VERSION,
+  "gemini-decision": DECISION_VERSION,
 };
 
 export const VALIDATION_HORIZONS = [3, 5, 10, 20] as const;
@@ -48,6 +48,9 @@ export interface ValidationRecord {
   trackVersion: string;
   /** Which LLM wrote or judged this record, when one was involved. */
   model?: string;
+  reportModel?: string;
+  questionVersion?: string;
+  forecasts?: Record<string, { choice: ValidationOutlook; probabilities: Record<ValidationOutlook, number> }>;
   analyzedAt: number;
   /** Date (YYYY-MM-DD) of the daily bar the analysis was based on. */
   barDate: string;
@@ -97,11 +100,11 @@ export interface AnalysisLike {
   decisionTime?: string;
   dataSource?: string;
   isLLMUsed: boolean;
-  analysisMode?: "rule-ai" | "ai-native" | "jev-ai";
+  analysisMode?: "rule-ai" | "ai-native" | "gemini-decision";
   entryAssessment?: AssessmentLike;
   ruleBaseline?: AssessmentLike;
   legacyComparison?: AssessmentLike;
-  jevDecision?: { outlookProbabilities?: Record<ValidationOutlook, number>; setupStage?: string };
+  geminiDecision?: { model?: string; questionVersion?: string; forecasts?: ValidationRecord["forecasts"]; outlookProbabilities?: Record<ValidationOutlook, number>; setupStage?: string };
   dataQuality?: { latestDailyDate?: string; dailyBarComplete?: boolean; asOf?: string };
   dailyCandles: Array<{ date: unknown }>;
   indicators?: { atr?: number[] };
@@ -181,11 +184,14 @@ export function recordsFromAnalysis(analysis: AnalysisLike, analyzedAt: number, 
   }
   records.push(record(analysis, mode, assessment, analyzedAt, {
     outlook: assessment.outlook,
-    model,
-    ...(mode === "jev-ai" ? {
-      outlookProbabilities: Object.values(analysis.jevDecision?.outlookProbabilities ?? {}).some(p => p > 0)
-        ? analysis.jevDecision?.outlookProbabilities : undefined,
-      stage: analysis.jevDecision?.setupStage,
+    model: analysis.geminiDecision?.model ?? model,
+    reportModel: model,
+    forecasts: analysis.geminiDecision?.forecasts,
+    questionVersion: analysis.geminiDecision?.questionVersion,
+    ...(mode === "gemini-decision" ? {
+      outlookProbabilities: Object.values(analysis.geminiDecision?.outlookProbabilities ?? {}).some(p => p > 0)
+        ? analysis.geminiDecision?.outlookProbabilities : undefined,
+      stage: analysis.geminiDecision?.setupStage,
     } : {}),
   }));
   return records;
