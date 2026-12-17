@@ -68,16 +68,10 @@ const STEPS: { label: Record<EffectiveLanguage, string>; subLabel: Record<Effect
   },
   {
     label: {
-      "zh-CN": "大模型智能组装报告",
-      "zh-TW": "大模型智能組裝報告",
-      "en": "Assembling AI Quantitative Report",
-      "ja": "AIモデルによるスマートレポート生成"
+      "zh-CN": "生成分析报告", "zh-TW": "生成分析報告", "en": "Preparing report", "ja": "レポートを作成"
     },
     subLabel: {
-      "zh-CN": "驱动智能 analysis 员模型对客观算力指标执行多因子融合推理",
-      "zh-TW": "驅動智能 analysis 員模型對客觀算力指標執行多因子融合推理",
-      "en": "Running multi-factor integration reasoning via configured LLM model",
-      "ja": "客観的指標をAIプロンプトに注入し、テクニカル分析を自動統合"
+      "zh-CN": "综合趋势、交易机会和风险", "zh-TW": "綜合趨勢、交易機會和風險", "en": "Reviewing trends, setups and risks", "ja": "トレンド・機会・リスクを確認"
     }
   }
 ];
@@ -109,7 +103,7 @@ const getTerminalLogsForStep = (step: number, symbol: string) => {
         `${time()} [DATA] Downloading historical candles (Daily: 250 bars, Weekly: 150 bars)...`,
         `${time()} [DATA] Data extraction complete. Extracted [Open, High, Low, Close, Volume].`,
         `${time()} [DATA] Running anomaly filter: checking for split adjustments...`,
-        `${time()} [DATA] Pre-processing completed: 0 null values, data validation OK.`
+        `${time()} [DATA] Checking indicator history and data availability.`
       ];
     case 2:
       return [
@@ -135,10 +129,10 @@ const getTerminalLogsForStep = (step: number, symbol: string) => {
       ];
     case 4:
       return [
-        `${time()} [AI] Quantitative indicators scoring calculated. Stock score loaded.`,
-        `${time()} [AI] Assembling prompt payload... Injecting 64 objective quant metrics.`,
-        `${time()} [AI] AI Analyst model dispatched. Waiting for model response...`,
-        `${time()} [AI] Synthesizing report: Overview, Strategy, and Technical breakout.`,
+        `${time()} [REPORT] Quantitative indicators scoring calculated. Stock score loaded.`,
+        `${time()} [REPORT] Reviewing technical evidence.`,
+        `${time()} [REPORT] Preparing the selected analysis...`,
+        `${time()} [REPORT] Synthesizing report: Overview, Strategy, and Technical breakout.`,
         `${time()} [SYSTEM] Analysis complete. Preparing interface rendering.`
       ];
     default:

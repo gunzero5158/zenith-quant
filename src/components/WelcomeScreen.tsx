@@ -24,7 +24,7 @@ interface WelcomeScreenProps {
 
 const MODE_OPTIONS = [
   {
-    mode: "rule-ai" as const,
+    mode: "rule-only" as const,
     icon: ListChecks,
     titleKey: "ruleAiMode",
     summaryKey: "ruleAiSummary",

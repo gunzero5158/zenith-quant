@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 - 2026-12-17
+
+- Replace the hybrid mode with local rules, retain independent LLM and Gemini modes, and label optional local fallback reports.
+- Extend EMA history, diversify price candidates and evaluate target/stop ordering and time-limited countertrend plans.
+- Grade both Gemini horizons by questionnaire version, limit small-risk simulation artifacts and refresh validation with candle-only requests.
+
 ## 0.9.0 - 2026-12-17
 
 - Replace Jev with Gemini Decision 2. Evaluate scenarios on shared evidence, then compare complete plans using the evidence and first-round answers. Store separate 5- and 10-session forecasts and the questionnaire version.

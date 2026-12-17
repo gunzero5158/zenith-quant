@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runAnalysisEngine } from "../analysisEngine";
-import { buildEvidenceAnalystPrompt } from "../analysisPrompt";
+import { buildAiNativeAnalystPrompt } from "../aiNativeAnalysisPrompt";
 import { Candle } from "../indicators";
 
 function tradingDays(count: number): Candle[] {
@@ -47,19 +47,16 @@ describe("pure analysis engine", () => {
     expect(result.localReport.recommendation).toContain(result.strategyAdvice.exitStop.text);
     expect(result.snapshot.dataQuality.dailyBarComplete).toBe(false);
 
-    const prompt = buildEvidenceAnalystPrompt({
+    const prompt = buildAiNativeAnalystPrompt({
       snapshot: result.snapshot,
-      entryAssessment: result.entryAssessment,
-      strategyAdvice: result.strategyAdvice,
       dailyCandles: result.dailyCandles,
       weeklyCandles: result.weeklyCandles,
       language: "zh-CN",
       currencySymbol: "¥",
     });
     expect(prompt).toContain(result.snapshot.items[0].id);
-    expect(prompt).toContain('"hardCap"');
-    expect(prompt).toContain("RULE_SCORE_REFERENCE");
-    expect(prompt).toContain("No local report or local strategy is supplied or appended");
+    expect(prompt).not.toContain('"hardCap"');
+    expect(prompt).not.toContain("RULE_SCORE_REFERENCE");
     expect(prompt).toContain("Before writing, form ONE coherent decision");
     expect(prompt).toContain("NOT contradictions");
     expect(prompt).not.toContain(result.localReport.recommendation);
@@ -73,10 +70,8 @@ describe("pure analysis engine", () => {
       ja: "Japanese",
     } as const;
     for (const [language, languageName] of Object.entries(languageNames)) {
-      const localizedPrompt = buildEvidenceAnalystPrompt({
+      const localizedPrompt = buildAiNativeAnalystPrompt({
         snapshot: result.snapshot,
-        entryAssessment: result.entryAssessment,
-        strategyAdvice: result.strategyAdvice,
         dailyCandles: result.dailyCandles,
         weeklyCandles: result.weeklyCandles,
         language,

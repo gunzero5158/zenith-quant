@@ -11,7 +11,6 @@ import { PatternResult } from "@/lib/analysis/patterns";
 import { EntryAssessment, ScoreDetail, toLegacyScoreDetail } from "@/lib/analysis/scoring";
 import { generateLocalReport } from "@/lib/analysis/fallbackReport";
 import { LLMConfig } from "@/lib/analysis/llmProxy";
-import { generateMockCandles } from "@/lib/analysis/mockData";
 import { getMarketCurrencySymbol, replaceDollarPriceSymbols } from "@/lib/analysis/market";
 import { fetchKabutanMarketData, getKabutanCode } from "@/lib/analysis/kabutan";
 import { fetchProviderMarketData, hasConfiguredMarketDataProvider } from "@/lib/analysis/marketDataProviders";
@@ -30,14 +29,13 @@ import {
   normalizeEastMoneySymbol,
   resolveInputSymbol,
 } from "@/lib/analysis/symbolResolver";
-import { buildWeeklyCandles as buildWeeklyCandlesFromDaily } from "@/lib/analysis/weeklyCandles";
+import { buildDataQuality } from "@/lib/analysis/dataQuality";
+import { toIsoDateKey, buildWeeklyCandles as buildWeeklyCandlesFromDaily } from "@/lib/analysis/weeklyCandles";
 import { buildYahooChartCandles, YahooChartMeta, YahooChartQuoteSeries } from "@/lib/analysis/yahooChartCandles";
 import { runAnalysisEngine } from "@/lib/analysis/analysisEngine";
 import { EvidenceSnapshot } from "@/lib/analysis/evidence";
 import { buildStrategyAdvice, StrategyAdvice } from "@/lib/analysis/strategyAdvice";
-import { validateAiScoreReview, ValidatedAiScoreReview } from "@/lib/analysis/aiScoreReview";
-import { buildEvidenceAnalystPrompt } from "@/lib/analysis/analysisPrompt";
-import { ReportValidationError, requestValidatedReport } from "@/lib/analysis/modelReport";
+import { requestValidatedReport } from "@/lib/analysis/modelReport";
 import {
   applyAnalysisQuoteSnapshot,
   getShanghaiDateKey,
@@ -50,10 +48,10 @@ import {
 } from "@/lib/analysis/analysisCache";
 import { runSequentialProviderChain } from "@/lib/analysis/providerCircuitBreaker";
 import { getMarketDataPriority, MarketDataProvider } from "@/lib/analysis/marketDataPriority";
-import { canUseMockMarketData, DEFAULT_ANALYSIS_MODE, isAnalysisMode } from "@/lib/analysis/analysisMode";
+import { DEFAULT_ANALYSIS_MODE, isAnalysisMode } from "@/lib/analysis/analysisMode";
 import { fetchYahooJsonViaWindows } from "@/lib/analysis/windowsHttpFallback";
 import { AI_NATIVE_SYSTEM_BOUNDARY, buildAiNativeAnalystPrompt } from "@/lib/analysis/aiNativeAnalysisPrompt";
-import { validateAiAnalysisResult, toLegacyAiScoreDetail, type AiStrategyAdvice } from "@/lib/analysis/aiAnalysisResult";
+import { validateAiAnalysisResult, toLegacyAiScoreDetail } from "@/lib/analysis/aiAnalysisResult";
 import { composeAiNativeReport } from "@/lib/analysis/aiNativeReportComposition";
 import { requestGeminiDecision, recentSeries } from "@/lib/analysis/geminiDecision";
 import type { GeminiConfig } from "@/lib/analysis/geminiClient";
@@ -79,8 +77,8 @@ const EAST_MONEY_TIMEOUT_MS = 3000;
 const EAST_MONEY_MAX_HOSTS_PER_REQUEST = 3;
 const EAST_MONEY_MAX_TIMEOUT_HOSTS = 2; // a timeout is a strong signal: try at most one more host
 const EAST_MONEY_OVERALL_BUDGET_MS = 10000;
-const EAST_MONEY_DAILY_CANDLE_LIMIT = 320;
-const EAST_MONEY_WEEKLY_CANDLE_LIMIT = 300;
+const EAST_MONEY_DAILY_CANDLE_LIMIT = 800;
+const EAST_MONEY_WEEKLY_CANDLE_LIMIT = 520;
 
 const SUPPORTED_LANGUAGES = ["zh-CN", "zh-TW", "en", "ja"];
 
@@ -248,15 +246,15 @@ function isYahooHistoricalCandle(candle: YahooHistoricalCandle): candle is Requi
 }
 
 async function fetchYahooSdkMarketData(symbol: string): Promise<MarketDataResult> {
-  const oneYearAgo = new Date();
-  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-  const fiveYearsAgo = new Date();
-  fiveYearsAgo.setFullYear(fiveYearsAgo.getFullYear() - 5);
+  const fourYearsAgo = new Date();
+  fourYearsAgo.setFullYear(fourYearsAgo.getFullYear() - 4);
+  const tenYearsAgo = new Date();
+  tenYearsAgo.setFullYear(tenYearsAgo.getFullYear() - 10);
   const today = new Date();
   const [quote, dailyRaw, weeklyRaw] = await Promise.all([
     yahooFinance.quote(symbol) as Promise<YahooQuote>,
-    yahooFinance.historical(symbol, { period1: oneYearAgo, period2: today, interval: "1d" }) as Promise<YahooHistoricalCandle[]>,
-    yahooFinance.historical(symbol, { period1: fiveYearsAgo, period2: today, interval: "1wk" }) as Promise<YahooHistoricalCandle[]>,
+    yahooFinance.historical(symbol, { period1: fourYearsAgo, period2: today, interval: "1d" }) as Promise<YahooHistoricalCandle[]>,
+    yahooFinance.historical(symbol, { period1: tenYearsAgo, period2: today, interval: "1wk" }) as Promise<YahooHistoricalCandle[]>,
   ]);
   const dailyCandles = dailyRaw.filter(isYahooHistoricalCandle).map((candle) => ({
     date: candle.date,
@@ -371,6 +369,20 @@ async function fetchMarketDataByPriority(symbol: string): Promise<MarketDataResu
   );
 
   if (!result) return null;
+  // Some quote feeds only expose ~140 daily bars. Prefer a complete history
+  // from the next source when equally current. Never splice adjusted series.
+  const first = result.value;
+  if (first.dailyCandles.length < 200) {
+    const providers = getMarketDataPriority(symbol);
+    const next = providers[providers.indexOf(result.provider) + 1];
+    if (next) {
+      const backup = await runSequentialProviderChain([next], provider => fetchMarketDataFromProvider(provider, symbol));
+      const other = backup?.value;
+      if (other && other.dailyCandles.length >= 200 &&
+          other.weeklyCandles.length >= first.weeklyCandles.length &&
+          toIsoDateKey(other.dailyCandles.at(-1)!.date) >= toIsoDateKey(first.dailyCandles.at(-1)!.date)) return other;
+    }
+  }
   console.log(`Successfully loaded ${symbol} market data from ${result.value.dataSource}`);
   return result.value;
 }
@@ -510,6 +522,8 @@ async function improveCompanyName(symbol: string, currentName: string, englishNa
   return resolved;
 }
 
+class MarketUnavailable extends Error {}
+
 export async function POST(request: Request) {
   const reportDeadline = Date.now() + 270_000;
   try {
@@ -564,6 +578,20 @@ export async function POST(request: Request) {
     // Technical data is language-independent, so cache purely by symbol.
     const cacheKey = cleanSymbol;
     const currencySymbol = getMarketCurrencySymbol(cleanSymbol);
+    if (body.candlesOnly === true) {
+      const cached = techCache[cacheKey];
+      const market = cached && !body.refreshMarketData && isMarketDataCacheReusable(cleanSymbol, cached.timestamp, Date.now())
+        ? cached.data : await fetchMarketDataByPriority(cleanSymbol);
+      if (!market?.dailyCandles.length) throw new MarketUnavailable();
+      const dailyCandles = market.dailyCandles.map(c => ({ ...c, date: toIsoDateKey(c.date) }))
+        .sort((a,b) => a.date.localeCompare(b.date));
+      const { latestDailyDate, dailyBarComplete } = buildDataQuality({
+        symbol: cleanSymbol, asOf: new Date().toISOString(), dailySamples: dailyCandles.length,
+        weeklySamples: market.weeklyCandles.length, latestDailyDate: dailyCandles.at(-1)!.date,
+      });
+      return NextResponse.json({symbol: cleanSymbol, dailyCandles, dataSource: market.dataSource, isMock: false,
+        dataQuality: { latestDailyDate, dailyBarComplete }});
+    }
     const now = Date.now();
     const isAShareRequest = convertSymbolToEastMoneyAShareSecid(cleanSymbol) !== null;
     const analysisQuoteSnapshot = isAShareRequest
@@ -608,7 +636,7 @@ export async function POST(request: Request) {
         let companyName = cleanSymbol;
         let companyNameEn = "";
         let changePercent = 0;
-        let isMock = false;
+        const isMock = false;
         let dataSource: 'yahoo' | 'yahoo-chart' | 'eastmoney' | 'tonghuashun' | 'kabutan' | 'tencent' | 'twelve-data' | 'fmp' | 'provider' | 'mock' = 'yahoo';
         const realtimeQuotePromise = isAShareRequest
           ? fetchAShareRealtimeQuote(cleanSymbol).catch(() => null).then(async quote => {
@@ -629,15 +657,7 @@ export async function POST(request: Request) {
           changePercent = marketData.changePercent;
           dataSource = marketData.dataSource;
         } else {
-          console.warn(`All real market data providers failed for ${cleanSymbol}; using mock data.`);
-          isMock = true;
-          dataSource = "mock";
-          const mockDaily = generateMockCandles(cleanSymbol, 250, false);
-          const mockWeekly = generateMockCandles(cleanSymbol, 150, true);
-          dailyCandles = mockDaily.candles;
-          weeklyCandles = mockWeekly.candles;
-          companyName = mockDaily.companyName;
-          changePercent = mockDaily.changePercent;
+          throw new MarketUnavailable();
         }
 
         if (!isMock && isAShareRequest) {
@@ -712,15 +732,6 @@ export async function POST(request: Request) {
       }
     }
 
-    if (techData.isMock && !canUseMockMarketData(analysisMode, useFallback)) {
-      const message = effectiveLang === "en"
-        ? "Analysis was stopped because live market data is unavailable. Mock candles are never sent to AI."
-        : effectiveLang === "ja"
-          ? "実データを取得できないため分析を停止しました。模擬データはAIに送信されません。"
-          : "真实行情不可用，已停止分析；模拟 K 线不会发送给 AI。";
-      return NextResponse.json({ error: message }, { status: 503 });
-    }
-
     const decisionMetadata = {
       legacyComparison: techData.legacyComparison,
       decisionId: randomUUID(),
@@ -733,6 +744,7 @@ export async function POST(request: Request) {
       })).digest("hex"),
     };
 
+    let fallbackReason: string | undefined;
     if (analysisMode === "ai-native") {
 
       try {
@@ -786,7 +798,8 @@ export async function POST(request: Request) {
           : effectiveLang === "ja"
             ? "LLM判断に失敗しました"
             : "纯 LLM 分析失败";
-        return NextResponse.json({ error: `${prefix}: ${summarizeLLMError(err)}` }, { status: 502 });
+        if (useFallback !== true) return NextResponse.json({ error: `${prefix}: ${summarizeLLMError(err)}` }, { status: 502 });
+        fallbackReason = prefix;
       }
     }
 
@@ -854,7 +867,8 @@ export async function POST(request: Request) {
             : effectiveLang === "ja"
               ? "Gemini の判断は成功しましたが、LLM レポートの生成に失敗しました"
               : "Gemini 决策已完成，但大模型报告生成失败";
-        return NextResponse.json({ error: `${prefix}: ${summarizeLLMError(err)}` }, { status: 502 });
+        if (useFallback !== true) return NextResponse.json({ error: `${prefix}: ${summarizeLLMError(err)}` }, { status: 502 });
+        fallbackReason = prefix;
       }
     }
 
@@ -870,110 +884,13 @@ export async function POST(request: Request) {
       strategyAdvice: localizedStrategyAdvice,
     }, effectiveLang);
 
-    // 4. Generate Report (Either LLM or Fallback)
-    let reportOverview = "";
-    let reportRecommendation = "";
-    let reportTechnical = "";
-    let isLLMUsed = false;
-    let finalAssessment: EntryAssessment = techData.entryAssessment;
-    let finalStrategy: StrategyAdvice | AiStrategyAdvice = localizedStrategyAdvice;
-    let aiScoreReview: ValidatedAiScoreReview | undefined;
-
-    if (techData.isMock && useFallback) {
-      const fallback = localReport();
-      const mockPrefix = effectiveLang === "en"
-        ? "⚠️ **Live market data is unavailable; this is an offline demo report based on simulated candles. LLM analysis was skipped to avoid analyzing mock data.**\n\n"
-        : effectiveLang === "ja"
-          ? "⚠️ **リアルタイム市場データを取得できないため、これはシミュレーション足に基づくデモレポートです。模擬データをAIに分析させないため、LLM分析はスキップしました。**\n\n"
-          : effectiveLang === "zh-TW"
-            ? "⚠️ **真實行情暫不可用，以下為基於模擬K線的離線演示報告。為避免讓 AI 分析模擬數據，本次已跳過大模型分析。**\n\n"
-            : "⚠️ **真实行情暂不可用，以下为基于模拟K线的离线演示报告。为避免让 AI 分析模拟数据，本次已跳过大模型分析。**\n\n";
-      reportOverview = mockPrefix + fallback.overview;
-      reportRecommendation = fallback.recommendation;
-      reportTechnical = fallback.technicalAnalysis;
-    } else if (llmConfig && llmConfig.apiKey) {
-      try {
-        const prompt = buildEvidenceAnalystPrompt({
-          snapshot: techData.snapshot,
-          entryAssessment: techData.entryAssessment,
-          strategyAdvice: localizedStrategyAdvice,
-          dailyCandles: techData.dailyCandles,
-          weeklyCandles: techData.weeklyCandles,
-          language: effectiveLang,
-          currencySymbol,
-        });
-        const result = await requestValidatedReport(prompt, llmConfig, AI_NATIVE_SYSTEM_BOUNDARY, value => {
-          const ai = validateAiAnalysisResult(value, techData.snapshot, effectiveLang as "zh-CN" | "zh-TW" | "en" | "ja");
-          const review = validateAiScoreReview((value as {scoreReview?: unknown}).scoreReview,
-            techData.snapshot.items.map(item => item.id), techData.entryAssessment.ruleScore, techData.entryAssessment.hardCap);
-          if (review.validationWarnings.length) throw new Error(review.validationWarnings.join("; "));
-          if (review.review?.outlook !== ai.scoreAssessment.outlook) throw new Error("scoreReview.outlook contradicts scoreAssessment.outlook");
-          return { ai, review };
-        }, reportDeadline);
-        aiScoreReview = result.review;
-        const ai = result.ai.scoreAssessment;
-        finalAssessment = {
-          ...techData.entryAssessment,
-          decisionSource: "model", activeSetup: ai.activeSetup, riskPlan: ai.riskPlan,
-          opportunities: ai.opportunity ? [ai.opportunity] : [],
-          reasons: ai.reasons.map(reason => reason.text),
-          currentTrend: ai.currentTrend, forecast: ai.forecast, opportunity: ai.opportunity,
-          leftStatus: ai.leftStatus, rightStatus: ai.rightStatus,
-          aiAdjustment: aiScoreReview.appliedAdjustment, aiOutlook: ai.outlook,
-          finalScore: aiScoreReview.finalScore,
-        };
-        finalStrategy = result.ai.strategyAdvice;
-        const composedReport = composeAiNativeReport(result.ai, effectiveLang);
-        reportOverview = composedReport.overview;
-        reportRecommendation = composedReport.recommendation;
-        reportTechnical = composedReport.technicalAnalysis;
-        isLLMUsed = true;
-      } catch (err: unknown) {
-        console.error("LLM Generation or parsing failed:", err);
-        // Inconsistent model output is an explicit error, never a switch to local judgment.
-        if (err instanceof ReportValidationError) return NextResponse.json({ error: err.message }, { status: 502 });
-        // Only fallback to local engine if useFallback is explicitly enabled
-        if (useFallback) {
-          finalAssessment = techData.entryAssessment;
-          finalStrategy = localizedStrategyAdvice;
-          aiScoreReview = undefined;
-          isLLMUsed = false;
-          const fallback = localReport();
-          let errorPrefix = "⚠️ **大模型分析失败，已自动使用本地规则引擎兜底生成。**\n";
-          if (effectiveLang === "zh-TW") errorPrefix = "⚠️ **大模型分析失敗，已自動使用本地規則引擎兜底生成。**\n";
-          else if (effectiveLang === "en") errorPrefix = "⚠️ **AI analysis failed, fallback report generated by local engine.**\n";
-          else if (effectiveLang === "ja") errorPrefix = "⚠️ **AI分析が失敗したため、ローカルルールエンジンによってレポートが生成されました。**\n";
-          
-          reportOverview = `${errorPrefix}*(Error: ${summarizeLLMError(err)})*\n\n` + fallback.overview;
-          reportRecommendation = fallback.recommendation;
-          reportTechnical = fallback.technicalAnalysis;
-        } else {
-          // No fallback allowed: return the raw LLM error
-          return NextResponse.json({
-            error: `AI 分析失败: ${summarizeLLMError(err)}。请检查您的 API Key 与模型配置，或在“大模型配置”中开启本地算法兜底。`,
-          }, { status: 500 });
-        }
-      }
-    } else if (useFallback) {
-      // No API key but fallback is enabled
-      const fallback = localReport();
-      reportOverview = fallback.overview;
-      reportRecommendation = fallback.recommendation;
-      reportTechnical = fallback.technicalAnalysis;
-    } else {
-      // No API key and no fallback: return error guiding user to configure
-      const errMsg = effectiveLang === "en"
-        ? "Please configure your LLM API Key in Settings, or enable the local algorithm fallback engine."
-        : effectiveLang === "ja"
-        ? "設定画面でAIモデルのAPIキーを構成するか、ローカルアルゴリズムのフォールバックを有効にしてください。"
-        : "请在右上角“大模型配置”中填写 API Key，或开启本地算法兜底引擎。";
-      return NextResponse.json({ error: errMsg }, { status: 400 });
-    }
-
-    reportOverview = replaceDollarPriceSymbols(reportOverview, currencySymbol);
-    reportRecommendation = replaceDollarPriceSymbols(reportRecommendation, currencySymbol);
-    reportTechnical = replaceDollarPriceSymbols(reportTechnical, currencySymbol);
-    const responseScore = toLegacyScoreDetail(finalAssessment);
+    const report = localReport();
+    const warning = fallbackReason ? "**" + fallbackReason + " · " +
+      (effectiveLang === "en" ? "Local rules fallback" : effectiveLang === "ja" ? "ローカルルールで代替" : "已切换为纯规则兜底") + "**\n\n" : "";
+    const reportOverview = warning + replaceDollarPriceSymbols(report.overview, currencySymbol);
+    const reportRecommendation = replaceDollarPriceSymbols(report.recommendation, currencySymbol);
+    const reportTechnical = replaceDollarPriceSymbols(report.technicalAnalysis, currencySymbol);
+    const responseScore = toLegacyScoreDetail(techData.entryAssessment);
 
     return NextResponse.json({
       ...decisionMetadata,
@@ -983,11 +900,11 @@ export async function POST(request: Request) {
       price: techData.price,
       changePercent: techData.changePercent,
       score: responseScore,
-      entryAssessment: finalAssessment,
+      entryAssessment: techData.entryAssessment,
       ruleBaseline: techData.entryAssessment,
-      strategyAdvice: finalStrategy,
+      strategyAdvice: localizedStrategyAdvice,
       dataQuality: techData.snapshot.dataQuality,
-      aiScoreReview,
+      fallbackReason,
       dailyCandles: techData.dailyCandles,
       weeklyCandles: techData.weeklyCandles,
       indicators: techData.indicators,
@@ -1000,13 +917,14 @@ export async function POST(request: Request) {
       reportOverview,
       reportRecommendation,
       reportTechnical,
-      isLLMUsed,
+      isLLMUsed: false,
       isMock: techData.isMock,
       dataSource: techData.dataSource,
       currencySymbol,
-      analysisMode,
+      analysisMode: "rule-only",
     });
   } catch (error: unknown) {
+    if (error instanceof MarketUnavailable) return NextResponse.json({ error: "Live market data unavailable" }, {status: 503});
     console.error("API Analyze main thread error:", error);
     return NextResponse.json({ error: getErrorMessage(error) || "Internal Server Error" }, { status: 500 });
   }
@@ -1022,10 +940,10 @@ function summarizeLLMError(err: unknown): string {
     .trim();
 
   if (/524|timeout occurred|cloudflare/i.test(withoutHtml)) {
-    return "LLM endpoint timeout (524). The local fallback report was generated instead.";
+    return "LLM endpoint timeout (524).";
   }
 
-  return withoutHtml.slice(0, 240) || "LLM request failed. The local fallback report was generated instead.";
+  return withoutHtml.slice(0, 240) || "LLM request failed.";
 }
 
 async function fetchYahooChartCandles(symbol: string): Promise<{
@@ -1037,8 +955,8 @@ async function fetchYahooChartCandles(symbol: string): Promise<{
   changePercent: number;
 }> {
   const [daily, weekly] = await Promise.all([
-    fetchYahooChartRange(symbol, "1y", "1d"),
-    fetchYahooChartRange(symbol, "5y", "1wk"),
+    fetchYahooChartRange(symbol, "5y", "1d"),
+    fetchYahooChartRange(symbol, "10y", "1wk"),
   ]);
 
   if (daily.candles.length < MIN_REAL_DAILY_CANDLES) {
@@ -1063,7 +981,7 @@ async function fetchYahooChartCandles(symbol: string): Promise<{
 
 async function fetchYahooChartRange(
   symbol: string,
-  range: "1y" | "5y",
+  range: "5y" | "10y",
   interval: "1d" | "1wk"
 ): Promise<{ candles: Candle[]; meta: NonNullable<NonNullable<YahooChartResponse["chart"]>["result"]>[number]["meta"] & {} }> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`;

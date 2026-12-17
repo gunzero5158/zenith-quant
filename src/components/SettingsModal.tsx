@@ -84,7 +84,7 @@ export default function SettingsModal({
             <label style={styles.label}>{t.modelLabel}</label>
             <input
               type="text"
-              required
+              required={analysisMode !== "rule-only"}
               placeholder="e.g. gemini-1.5-flash, gpt-4o-mini, claude-3-5-sonnet-20241022"
               value={config.modelName}
               onChange={(e) => setConfig({ ...config, modelName: e.target.value })}
@@ -115,7 +115,7 @@ export default function SettingsModal({
             </div>
             <input
               type="password"
-              required
+              required={analysisMode !== "rule-only"}
               placeholder="API Key"
               value={config.apiKey}
               onChange={(e) => setConfig({ ...config, apiKey: e.target.value })}
@@ -196,7 +196,7 @@ export default function SettingsModal({
             </select>
           </div>
 
-          {analysisMode === "rule-ai" && <div style={styles.fallbackRow}>
+          {analysisMode !== "rule-only" && <div style={styles.fallbackRow}>
             <div style={styles.fallbackCopy}>
               <span style={styles.fallbackTitle}>{t.fallbackLabel}</span>
               <span style={styles.fallbackDescription}>{t.fallbackDesc}</span>

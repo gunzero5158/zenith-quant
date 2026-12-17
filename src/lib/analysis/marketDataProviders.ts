@@ -139,8 +139,8 @@ async function fetchTwelveDataMarketData(symbol: string): Promise<ProviderMarket
 
   try {
     const [daily, weekly] = await Promise.all([
-      fetchTwelveDataTimeSeries(symbol, "1day", 260, apiKey),
-      fetchTwelveDataTimeSeries(symbol, "1week", 170, apiKey),
+      fetchTwelveDataTimeSeries(symbol, "1day", 800, apiKey),
+      fetchTwelveDataTimeSeries(symbol, "1week", 520, apiKey),
     ]);
     if (daily.candles.length < MIN_REAL_DAILY_CANDLES) return null;
 
@@ -253,7 +253,7 @@ async function fetchFmpMarketData(symbol: string): Promise<ProviderMarketData | 
       .map((item) => parseProviderCandle(item))
       .filter((item): item is Candle => item !== null)
       .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .slice(-260);
+      .slice(-800);
 
     if (dailyCandles.length < MIN_REAL_DAILY_CANDLES) return null;
 

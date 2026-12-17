@@ -23,7 +23,7 @@ describe("analysis cache across modes", () => {
     for (const mode of ANALYSIS_MODES) for (let i = 0; i < 15; i++) cache.write(`S${i}`, mode, { mode });
     const reloaded = createReportCacheStore<{ mode: string }>(() => disk);
     for (const mode of ANALYSIS_MODES) expect(reloaded.read("s0", mode)).toEqual({ mode });
-    cache.write("EXTRA", "rule-ai", { mode: "rule-ai" });
+    cache.write("EXTRA", "rule-only", { mode: "rule-only" });
     expect(cache.read("S0", "ai-native")).toEqual({ mode: "ai-native" });
   });
   it("recovers a large pure LLM write by evicting older reports, preserving unrelated data", () => {
@@ -31,7 +31,7 @@ describe("analysis cache across modes", () => {
     disk.setItem("llmConfig", "settings-to-preserve");
     disk.setItem("validation-records", "history-to-preserve");
     const cache = createReportCacheStore<string>(() => disk);
-    expect(cache.write("OLD", "rule-ai", "a".repeat(900))).toBe(true);
+    expect(cache.write("OLD", "rule-only", "a".repeat(900))).toBe(true);
     expect(cache.write("MSFT", "ai-native", "b".repeat(1100))).toBe(true);
     const reloaded = createReportCacheStore<string>(() => disk);
     expect(reloaded.read("MSFT", "ai-native")).toBe("b".repeat(1100));

@@ -74,14 +74,14 @@ export interface AnalysisEngineResult {
   candlesticks: ReturnType<typeof detectCandlestickPatterns>;
 }
 
-function calculateFrame(candles: Candle[]): CalculatedFrame {
+function calculateFrame(candles: Candle[], history: Candle[]): CalculatedFrame {
   return {
-    ema5: calculateEMA(candles, 5),
-    ema10: calculateEMA(candles, 10),
-    ema20: calculateEMA(candles, 20),
-    ema60: calculateEMA(candles, 60),
-    ema120: calculateEMA(candles, 120),
-    ema200: calculateEMA(candles, 200),
+    ema5: calculateEMA(history, 5).slice(history.length - candles.length),
+    ema10: calculateEMA(history, 10).slice(history.length - candles.length),
+    ema20: calculateEMA(history, 20).slice(history.length - candles.length),
+    ema60: calculateEMA(history, 60).slice(history.length - candles.length),
+    ema120: calculateEMA(history, 120).slice(history.length - candles.length),
+    ema200: calculateEMA(history, 200).slice(history.length - candles.length),
     boll: calculateBOLL(candles, 20, 2),
     macd: calculateMACD(candles, 12, 26, 9),
     kdj: calculateKDJ(candles, 9, 3, 3),
@@ -127,20 +127,22 @@ export function runAnalysisEngine(input: AnalysisEngineInput): AnalysisEngineRes
   const normalizeAndSortCandles = (candles: Candle[]): Candle[] => candles
     .map((candle) => ({ ...candle, date: toIsoDateKey(candle.date) }))
     .sort((left, right) => String(left.date).localeCompare(String(right.date)));
-  const dailyCandles = normalizeAndSortCandles(input.dailyCandles);
-  const weeklyCandles = mergeCurrentWeekFromDaily(normalizeAndSortCandles(input.weeklyCandles), dailyCandles);
+  const dailyHistory = normalizeAndSortCandles(input.dailyCandles);
+  const dailyCandles = dailyHistory.slice(-320);
+  const weeklyHistory = mergeCurrentWeekFromDaily(normalizeAndSortCandles(input.weeklyCandles), dailyHistory);
+  const weeklyCandles = weeklyHistory.slice(-300);
   const price = dailyCandles.at(-1)!.close;
   const dataQuality = buildDataQuality({
     symbol: input.symbol,
     asOf: input.asOf,
-    dailySamples: dailyCandles.length,
-    weeklySamples: weeklyCandles.length,
+    dailySamples: dailyHistory.length,
+    weeklySamples: weeklyHistory.length,
     latestDailyDate: String(dailyCandles.at(-1)!.date),
     latestWeeklyDate: weeklyCandles.length > 0 ? String(weeklyCandles.at(-1)!.date) : undefined,
   });
 
-  const daily = calculateFrame(dailyCandles);
-  const weekly = calculateFrame(weeklyCandles);
+  const daily = calculateFrame(dailyCandles, dailyHistory);
+  const weekly = calculateFrame(weeklyCandles, weeklyHistory);
   const latestCmf = [...daily.volume.cmf].reverse().find(Number.isFinite);
   const patterns = analyzePatterns(dailyCandles, daily.macd.dif, daily.rsi, daily.kdj.k, {
     relativeVolume: daily.volume.relativeVolume,

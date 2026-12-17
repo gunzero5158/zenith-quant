@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateOutcome, isOutlookCorrect, geminiCalibration, summarizeTrack } from "../outcomes";
+import { forecastSamples, summarizeGroups, evaluateOutcome, isOutlookCorrect, geminiCalibration, summarizeTrack } from "../outcomes";
 import { AnalysisLike, mergeValidationRecords, primarySamples, recordsFromAnalysis, TRACK_VERSIONS, ValidationRecord } from "../records";
 
 const candles = Array.from({ length: 30 }, (_, index) => ({
@@ -42,7 +42,7 @@ function analysis(overrides: Partial<AnalysisLike> = {}): AnalysisLike {
 
 describe("validation records", () => {
   it("keeps the rule baseline independent of model execution", () => {
-    const [rule, reviewed] = recordsFromAnalysis(analysis({analysisMode:"rule-ai"}), 1);
+    const [rule, reviewed] = recordsFromAnalysis(analysis({analysisMode:"ai-native"}), 1);
     expect(rule).toMatchObject({score:2.4, activeSetup:"none", leftStatus:"watch"});
     expect(rule.stop).toBeUndefined();
     expect(reviewed).toMatchObject({activeSetup:"right", stop:96, target:108});
@@ -59,16 +59,16 @@ describe("validation records", () => {
     expect(records[0].model).toBeUndefined();
   });
 
-  it("splits a rules + LLM analysis into the pure rule score and the reviewed score", () => {
+  it("logs only the rule baseline for local reports", () => {
     const records = recordsFromAnalysis(analysis({
-      analysisMode: "rule-ai",
+      analysisMode: "rule-only", isLLMUsed:false,
       ruleBaseline: undefined,
       entryAssessment: {
         finalScore: 3.1, ruleScore: 2.8, aiOutlook: "neutral", leftStatus: "watch", rightStatus: "not_formed", activeSetup: "none",
       },
     }), 1);
     expect(records.map((record) => [record.track, record.score, record.outlook])).toEqual([
-      ["rule", 2.8, undefined], ["rule-ai", 3.1, "neutral"],
+      ["rule", 2.8, undefined],
     ]);
   });
 
@@ -109,6 +109,29 @@ describe("validation records", () => {
     expect(primarySamples([{ ...record, trackVersion: "old" }, record], "gemini-decision")).toEqual([record]);
     expect(primarySamples([{ ...record, schemaVersion: undefined }], "gemini-decision")).toEqual([]);
   });
+});
+
+it("grades both horizons separately for each questionnaire without duplicating trading records",()=>{
+  const [,record]=recordsFromAnalysis(analysis(),1);
+  record.forecasts={
+    5:{choice:"neutral",probabilities:{bullish:0,neutral:1,bearish:0}},
+    10:{choice:"bullish",probabilities:{bullish:1,neutral:0,bearish:0}},
+  };
+  record.outcome=evaluateOutcome(record,candles,2);
+  const records=["v1","v2"].map(questionVersion=>({...record,questionVersion}));
+  const stats=summarizeGroups(forecastSamples(records));
+  expect(stats).toHaveLength(4);
+  expect(stats.map(s=>s.outlookHitRate)).toEqual([0,1,0,1]);
+  expect(summarizeGroups(records)).toHaveLength(2);
+});
+
+it("skips tiny model risk and honors early time exits",()=>{
+  const [,record]=recordsFromAnalysis(analysis(),1);
+  const plan=record.opportunity!.plan;
+  Object.assign(plan,{origin:"model",stop:100.99,minimumStopDistance:1});
+  expect(evaluateOutcome(record,candles,2)?.execution?.status).toBe("skipped");
+  Object.assign(plan,{stop:96,exitBySession:2});
+  expect(evaluateOutcome(record,candles,2)?.execution).toMatchObject({status:"timeout",barsHeld:2});
 });
 
 describe("validation outcomes", () => {

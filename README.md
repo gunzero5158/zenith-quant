@@ -6,10 +6,10 @@ Rooftop Quant (Chinese name **天台分析**, Japanese name **屋上クオンツ
 
 This tool provides analytical reference based on public market data, common technical indicators, and AI output. It is not investment advice. Markets carry risk; make your own decisions and bear the results yourself.
 
-## Recent updates (v0.9.0)
+## Recent updates (v0.10.0)
 
 - Gemini Decision 2 compares scenarios over 5 and 10 trading sessions. A separate LLM writes the report.
-- **Track record panel.** Every analysis is logged automatically and compared with the price 5, 10, and 20 trading days on. Four tracks (rules only, Rules + LLM, LLM Native, Gemini) are summarized by outlook hit rate, average change after bullish and bearish calls, performance by score bucket, target-first versus stop-first for recommended entries, and whether Gemini's probabilities are calibrated.
+- Track 5- and 10-session Gemini forecasts independently by market, model and questionnaire version. Execution results follow only the chosen plan.
 - **AI sees facts, not rule opinions.** The rule engine's bullish / bearish tag on each evidence item is withheld from both AI modes; the model receives state, description, and values and reads them itself.
 - All three modes include daily and weekly EMA120 and EMA200 when sufficient history is available. Weekly charts use weekly indicators.
 - Classical pattern names and descriptions are now English data; chart markers are shown in the UI language.
@@ -24,9 +24,9 @@ The first half is the same in every mode and costs nothing in AI fees:
 
 The mode decides who draws the conclusion. All three share the snapshot and keep separate caches; switching modes never reuses another mode's conclusion.
 
-### Rules + LLM (default)
+### Rules only (default)
 
-The local engine scores 0-5 across five dimensions, evaluates the left-side reversal and right-side confirmation paths separately, and derives a stop and target from the candidate levels. With an LLM configured, the model reviews the conclusion but may only adjust it within ±0.5, and every reason must cite existing evidence.
+The local engine calculates scores, opportunities, risk levels and the report without model calls.
 
 This mode is stable, explainable, comparable across stocks, and works without any key (via the built-in local report engine). Its judgment comes from hand-written formulas whose weights have not been back-tested.
 
@@ -38,15 +38,15 @@ The server checks that stop and target prices are grounded in the evidence and t
 
 ### Gemini Decision
 
-Each of 24 core questions and up to 8 conditional questions sees the same evidence, up to 60 daily and 26 weekly bars, and recent indicator series. Each question is evaluated separately. The second request combines the facts and all answers to compare entry plans with waiting. There is no vote count or fixed reward/risk cutoff. The LLM explains the chosen plan.
+Gemini considers 24 core questions, conditional indicators and the order of target and stop touches. It then compares plans using all evidence and answers. A long trade against a bearish close forecast requires an early target and a time exit.
 
 ### The three modes side by side
 
-| | Rules + LLM | LLM Native | Gemini Decision |
+| | Rules only | LLM Native | Gemini Decision |
 | --- | --- | --- | --- |
-| Who decides | Local rules; AI adjusts ±0.5 | The LLM | Gemini |
-| Who writes the report | LLM (optional) | LLM | LLM |
-| Keys needed | None (LLM optional) | LLM | Gemini + LLM |
+| Who decides | Rules only | The LLM | Gemini |
+| Who writes the report | Rules only | LLM | LLM |
+| Keys needed | None | LLM | Gemini + LLM |
 
 None of the three has yet been shown to be more accurate than the others. That is what the next section is for.
 
@@ -74,7 +74,7 @@ Records carry a per-track logic version, so results from different logic are nev
 - Linked price and indicator panes, daily / weekly switch, red-up or green-up coloring, pattern markers in the UI language.
 - Left and right scenarios shown as **not formed, watch, intraday provisional, confirmed, too late**.
 - Reports include an overview, strategy and technical detail.
-- With the local fallback on, the rules mode uses the built-in report engine when the LLM fails; the two AI modes fail explicitly and never silently fall back to rule scoring.
+- When enabled, failed model calls return a labeled local report. Missing keys still require configuration.
 - Offline simulated data is clearly flagged and is never sent to any model.
 - UI in Simplified Chinese, Traditional Chinese, English, and Japanese.
 

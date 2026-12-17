@@ -50,7 +50,7 @@ export interface ValidationRecord {
   model?: string;
   reportModel?: string;
   questionVersion?: string;
-  forecasts?: Record<string, { choice: ValidationOutlook; probabilities: Record<ValidationOutlook, number> }>;
+  forecasts?: Record<string, { event?: ForecastEvent; choice: ValidationOutlook; probabilities: Record<ValidationOutlook, number> }>;
   analyzedAt: number;
   /** Date (YYYY-MM-DD) of the daily bar the analysis was based on. */
   barDate: string;
@@ -100,7 +100,7 @@ export interface AnalysisLike {
   decisionTime?: string;
   dataSource?: string;
   isLLMUsed: boolean;
-  analysisMode?: "rule-ai" | "ai-native" | "gemini-decision";
+  analysisMode?: "rule-only" | "ai-native" | "gemini-decision";
   entryAssessment?: AssessmentLike;
   ruleBaseline?: AssessmentLike;
   legacyComparison?: AssessmentLike;
@@ -163,18 +163,15 @@ function record(
 export function recordsFromAnalysis(analysis: AnalysisLike, analyzedAt: number, model?: string): ValidationRecord[] {
   const assessment = analysis.entryAssessment;
   if (analysis.isMock || !assessment || !(analysis.price > 0) || analysis.dailyCandles.length === 0) return [];
-  const mode = analysis.analysisMode ?? "rule-ai";
+  const mode = analysis.isLLMUsed ? analysis.analysisMode ?? "rule-only" : "rule-only";
   const records: ValidationRecord[] = [];
   if (analysis.legacyComparison) {
     records.push(record(analysis, "rule", analysis.legacyComparison, analyzedAt));
   }
 
-  if (mode === "rule-ai") {
+  if (mode === "rule-only") {
     const baseline = analysis.ruleBaseline ?? assessment;
     records.push(record(analysis, "rule", { ...baseline, finalScore: baseline.ruleScore ?? baseline.finalScore }, analyzedAt));
-    if (analysis.isLLMUsed) {
-      records.push(record(analysis, "rule-ai", assessment, analyzedAt, { outlook: assessment.aiOutlook, model }));
-    }
     return records;
   }
 
@@ -243,7 +240,7 @@ export function primarySamples(records: ValidationRecord[], track: ValidationTra
   for (const record of [...records].sort((a, b) => a.analyzedAt - b.analyzedAt)) {
     if (record.track !== track || record.trackVersion !== version || record.schemaVersion !== 2
       || !record.snapshotId || !record.forecast || record.dailyBarComplete !== true) continue;
-    const key = `${record.symbol}|${record.barDate}|${record.model ?? "rule"}|${record.forecast.horizon}`;
+    const key = `${record.symbol}|${record.barDate}|${record.model ?? "rule"}|${record.questionVersion ?? ""}|${record.forecast.horizon}`;
     if (!samples.has(key)) samples.set(key, record);
   }
   return [...samples.values()];

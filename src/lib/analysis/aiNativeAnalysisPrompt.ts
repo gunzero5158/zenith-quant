@@ -1,3 +1,4 @@
+import { modelLevels } from "./modelLevels";
 import { Candle } from "./indicators";
 import { EvidenceSnapshot } from "./evidence";
 import { forecastEvent } from "./opportunities";
@@ -60,7 +61,7 @@ export function buildAiNativeAnalystPrompt(input: AiNativeAnalysisPromptInput): 
     language: input.language,
     currencySymbol: input.currencySymbol,
     immutableFacts: {
-      snapshot: { ...objectiveSnapshot, items, dataQuality },
+      snapshot: { ...objectiveSnapshot, levels: modelLevels(input.snapshot), items, dataQuality },
       forecastEvents: [forecastEvent(input.snapshot, 5), forecastEvent(input.snapshot, 10)],
       recentDailyCandles: input.dailyCandles.slice(-20).map(candleSummary),
       recentWeeklyCandles: input.weeklyCandles.slice(-12).map(candleSummary),
@@ -83,6 +84,7 @@ Analytical authority:
 - outlook refers to your declared forecastEvents horizon and return band, not the current trend. Bullish means the horizon close exceeds upperPrice; bearish means below lowerPrice; neutral means within the band. Explain current trend separately in the overview. Confidence is unvalidated model certainty, not trading win rate.
 
 Evidence boundary:
+- Stops with source atr or price_action and strength 0 are calculated volatility or buffered low alternatives, not observed support. Consider normal volatility and intervening barriers.
 - Do not recalculate indicators. Use only supplied facts and do not invent fundamentals, news, values, targets, or unseen levels.
 - Every score reason and strategy item must cite exact evidence IDs from immutableFacts.snapshot.items.
 - Evidence IDs are metadata only. Never include them in any user-visible string.

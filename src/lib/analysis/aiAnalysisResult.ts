@@ -1,3 +1,4 @@
+import { modelDistance, modelLevels } from "./modelLevels";
 import type { EvidenceSnapshot, ScenarioStatus, TradeLevelKind } from "./evidence";
 import type { ScoreDetail } from "./scoring";
 import { currentTrend, DECISION_VERSION, forecastEvent } from "./opportunities";
@@ -201,7 +202,7 @@ function matchesSuppliedLevel(
   allowedKinds: ReadonlySet<TradeLevelKind>,
   snapshot: EvidenceSnapshot
 ): boolean {
-  return snapshot.levels.some((level) => {
+  return modelLevels(snapshot).some((level) => {
     if (!allowedKinds.has(level.kind)) return false;
     const tolerance = Math.max(0.01, Math.abs(level.price) * 0.0001);
     return Math.abs(level.price - value) <= tolerance;
@@ -341,7 +342,8 @@ export function validateAiAnalysisResult(
       priceConfirmed: (kind === "breakout" ? assessment.rightStatus : assessment.leftStatus) === "triggered",
       stopTrigger: record(result.strategyAdvice, "strategyAdvice").exitStop
         ? oneOf(record(record(result.strategyAdvice, "strategyAdvice").exitStop, "exitStop").trigger, "exitStop.trigger", ["close", "intraday"]) : "close",
-      minimumStopDistance: 0, maxEntry: snapshot.price, expiresAfterBars: horizon,
+      exitBySession: score.exitBySession === Math.floor(horizon / 2) ? Math.floor(horizon / 2) : undefined,
+      minimumStopDistance: modelDistance(snapshot), maxEntry: snapshot.price, expiresAfterBars: horizon,
       evidenceIds: reasons.flatMap(reason => reason.evidenceIds),
     } : undefined;
 

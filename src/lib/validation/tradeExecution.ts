@@ -53,8 +53,9 @@ export function evaluateTrade(
     || !Number.isInteger(policy.minimumHoldBars) || policy.minimumHoldBars < 0) {
     return { status: "unverifiable", reason: "Invalid plan or execution policy." };
   }
+  const window = plan.exitBySession ?? plan.horizon;
   const available: ExecutionBar[] = [];
-  for (const bar of bars.slice(0, plan.horizon)) {
+  for (const bar of bars.slice(0, window)) {
     if (bar.complete !== true) break;
     if (!positive(bar.open) || !positive(bar.high) || !positive(bar.low) || !positive(bar.close)
       || bar.low > Math.min(bar.open, bar.close) || bar.high < Math.max(bar.open, bar.close)) {
@@ -68,7 +69,11 @@ export function evaluateTrade(
   const slip = policy.slippageBpsPerSide / 10000;
   const entry = first.open! * (1 + slip);
   const risk = entry - plan.stop;
-  if (risk <= 0 || entry >= plan.target || risk < plan.minimumStopDistance
+  // Ignore fills that would make R depend on tiny gaps or less than round-trip costs.
+  const minimumRisk = plan.origin === "model"
+    ? Math.max(plan.minimumStopDistance, entry * (policy.roundTripCostBps / 10000 + 2 * slip), entry * 0.001)
+    : plan.minimumStopDistance;
+  if (risk <= 0 || entry >= plan.target || risk < minimumRisk
     || (plan.origin !== "model" && (entry > plan.maxEntry || (plan.target - entry) / risk < 1.2))) {
     return { status: "skipped", entryPrice: entry, reason: "Next-open gap/slippage invalidated the original entry plan.", policy };
   }
@@ -105,7 +110,7 @@ export function evaluateTrade(
     lowest = Math.min(lowest, bar.low);
     if ((plan.stopTrigger === "close" && bar.close <= plan.stop)
       || (plan.stopTrigger === "intraday" && !canExit && bar.low <= plan.stop)) closeStopPending = true;
-    if (index + 1 === plan.horizon) {
+    if (index + 1 === window) {
       // Horizon-close exit is scheduled at decision time; unlike a newly observed close-stop signal.
       if (!canExit) return { ...result, status: "unverifiable", reason: "Holding restriction extends beyond the plan horizon." };
       return finish("timeout", bar.close, index);

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Download, RefreshCw, Trash2, Upload, X } from "lucide-react";
 import type { EffectiveLanguage } from "@/lib/i18n/translations";
 import { validationLabels } from "@/lib/validation/labels";
-import { evaluateOutcome, GroupStat, geminiCalibration, OutcomeCandle, summarizeGroups, validationMarket } from "@/lib/validation/outcomes";
+import { evaluateOutcome, forecastSamples, GroupStat, geminiCalibration, OutcomeCandle, summarizeGroups, validationMarket } from "@/lib/validation/outcomes";
 import { DEFAULT_COSTS, withDailyTradability } from "@/lib/validation/executionPolicy";
 import { executionLabels } from "@/lib/validation/executionLabels";
 import {
@@ -57,30 +57,34 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
     setProgress({ done: 0, total: symbols.length });
     const candlesBySymbol = new Map<string, OutcomeCandle[]>();
     let failed = 0;
-    for (const [index, symbol] of symbols.entries()) {
-      try {
-        // The keyless local-rule path returns the daily candles without calling any
-        // model. It may serve simulated candles when live data fails; those are skipped below.
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ symbol, language, analysisMode: "rule-ai", useFallback: true }),
-        });
-        const data = await res.json() as { dailyCandles?: Array<OutcomeCandle & { volume?: number }>; isMock?: boolean;
-          dataQuality?: { latestDailyDate?: string; dailyBarComplete?: boolean } };
-        if (res.ok && !data.isMock && Array.isArray(data.dailyCandles)) {
-          const lastDate = data.dataQuality?.latestDailyDate?.slice(0, 10);
-          candlesBySymbol.set(symbol, data.dailyCandles.map(candle => ({ ...withDailyTradability(candle),
-            complete: Boolean(lastDate && (String(candle.date).slice(0, 10) < lastDate
-              || (String(candle.date).slice(0, 10) === lastDate && data.dataQuality?.dailyBarComplete === true))),
-          })));
+    let next = 0, done = 0;
+    const worker = async () => {
+      while (next < symbols.length) {
+        const symbol = symbols[next++];
+        try {
+          // Fetch candles without calculating technical indicators or generating reports.
+          const res = await fetch("/api/analyze", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symbol, language, candlesOnly: true, refreshMarketData: force }),
+          });
+          const data = await res.json() as { dailyCandles?: Array<OutcomeCandle & { volume?: number }>; isMock?: boolean;
+            dataQuality?: { latestDailyDate?: string; dailyBarComplete?: boolean } };
+          if (res.ok && !data.isMock && Array.isArray(data.dailyCandles)) {
+            const lastDate = data.dataQuality?.latestDailyDate?.slice(0, 10);
+            candlesBySymbol.set(symbol, data.dailyCandles.map(candle => ({ ...withDailyTradability(candle),
+              complete: Boolean(lastDate && (String(candle.date).slice(0, 10) < lastDate
+                || (String(candle.date).slice(0, 10) === lastDate && data.dataQuality?.dailyBarComplete === true))),
+            })));
+          }
+          else failed += 1;
+        } catch {
+          failed += 1;
         }
-        else failed += 1;
-      } catch {
-        failed += 1;
+        setProgress({ done: ++done, total: symbols.length });
       }
-      setProgress({ done: index + 1, total: symbols.length });
-    }
+    };
+    await Promise.all(Array.from({length:Math.min(3, symbols.length)}, worker));
 
     // Reload before writing so an analysis logged during the refresh is not overwritten.
     persist(loadValidationRecords().map((record) => {
@@ -99,11 +103,13 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
   }, [refreshOutcomes]);
 
   const stats = useMemo(() => summarizeGroups(records), [records]);
-  const calibration = useMemo(() => stats.filter(stat => stat.track === "gemini-decision").map(stat => ({
-    label: `${stat.version} · ${stat.model ?? "Gemini"} · ${stat.market} · ${stat.horizon}d`,
-    buckets: geminiCalibration(records.filter(record => record.trackVersion === stat.version && record.model === stat.model
+  const forecasts = useMemo(() => forecastSamples(records), [records]);
+  const calibration = useMemo(() => summarizeGroups(forecasts).map(stat => ({
+    stat,
+    label: `${stat.version} ${stat.questionVersion ?? ""} · ${stat.model ?? "Gemini"} · ${stat.market} · ${stat.horizon}d`,
+    buckets: geminiCalibration(forecasts.filter(record => record.questionVersion === stat.questionVersion && record.trackVersion === stat.version && record.model === stat.model
       && record.forecast?.horizon === stat.horizon && validationMarket(record.symbol) === stat.market), stat.version),
-  })), [records, stats]);
+  })), [forecasts]);
 
   const exportRecords = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(records, null, 1)], { type: "application/json" }));
@@ -198,8 +204,8 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
                 </thead>
                 <tbody>
                   {stats.map((stat) => (
-                    <tr key={`${stat.track}|${stat.version}|${stat.model}|${stat.horizon}|${stat.market}`}>
-                      <td style={styles.tdName}>{t.tracks[stat.track] ?? stat.track}<br /><small>{stat.version} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
+                    <tr key={`${stat.track}|${stat.version}|${stat.questionVersion}|${stat.model}|${stat.horizon}|${stat.market}`}>
+                      <td style={styles.tdName}>{t.tracks[stat.track] ?? stat.track}<br /><small>{stat.version} {stat.questionVersion} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
                       <td style={styles.td}>{stat.total}</td>
                       <td style={styles.td}>{stat.evaluated}</td>
                       <td style={styles.td}>{rate(stat.outlookHitRate)} <span style={styles.muted}>({stat.outlookJudged})</span></td>
@@ -222,8 +228,8 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
                 <thead><tr>{[t.track, e.triggerRate, e.count, e.netR, e.netReturn, e.sensitivity,
                   e.status.not_triggered, e.status.open, e.status.timeout, e.status.skipped, e.status.ambiguous, e.status.unverifiable]
                   .map(label => <th key={label} style={styles.th}>{label}</th>)}</tr></thead>
-                <tbody>{stats.map(stat => <tr key={`${stat.track}|${stat.version}|${stat.model}|${stat.horizon}|${stat.market}`}>
-                  <td style={styles.tdName}>{t.tracks[stat.track] ?? stat.track}<br /><small>{stat.version} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
+                <tbody>{stats.map(stat => <tr key={`${stat.track}|${stat.version}|${stat.questionVersion}|${stat.model}|${stat.horizon}|${stat.market}`}>
+                  <td style={styles.tdName}>{t.tracks[stat.track] ?? stat.track}<br /><small>{stat.version} {stat.questionVersion} · {stat.model ?? "rule"} · {stat.market} · {stat.horizon}d</small></td>
                   <td style={styles.td}>{rate(stat.execution.triggerRate)}</td>
                   <td style={styles.td}>{stat.execution.resolved}</td>
                   <td style={styles.td}>{stat.execution.averageNetR?.toFixed(2) ?? "—"}</td>
@@ -240,6 +246,10 @@ export default function ValidationPanel({ language, upColor, downColor, onClose 
             </div>
             <p style={styles.note}>{e.note}</p>
 
+            <h4 style={styles.sectionTitle}>Gemini · {language === "en" ? "All direction forecasts" : language === "ja" ? "全予測の方向的中率" : "全部方向预测（含观望）"}</h4>
+            {calibration.map(({label,stat}) => <p key={label} style={styles.note}>
+              {label} · {t.hitRate} {rate(stat.outlookHitRate)} · {t.samples} {stat.outlookJudged}
+            </p>)}
             <h4 style={styles.sectionTitle}>{t.calibrationTitle}</h4>
             <div style={styles.tableWrap}>
               <table style={styles.table}>

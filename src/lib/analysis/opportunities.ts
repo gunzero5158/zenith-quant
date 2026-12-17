@@ -1,7 +1,7 @@
 import type { EvidenceItem, EvidenceSnapshot, ScenarioStatus, TradeLevel } from "./evidence";
 import type { Candle } from "./indicators";
 
-export const DECISION_VERSION = "opportunities-3";
+export const DECISION_VERSION = "opportunities-4";
 export const MIN_ENTRY_REWARD_RISK = 1.2;
 export type OpportunityKind = "rebound" | "pullback" | "breakout";
 export type OpportunityStatus = ScenarioStatus | "invalidated";
@@ -60,6 +60,7 @@ export interface CandidateTradePlan {
   minimumStopDistance: number;
   maxEntry: number;
   expiresAfterBars: number;
+  exitBySession?: number;
   evidenceIds: string[];
 }
 
@@ -93,7 +94,8 @@ export function dailyAtr(snapshot: EvidenceSnapshot): number | undefined {
 
 export function forecastEvent(snapshot: EvidenceSnapshot, horizon: ForecastHorizon): ForecastEvent {
   const atr = dailyAtr(snapshot);
-  const bandPct = atr ? (atr / snapshot.price) * 150 : 3;
+  // Experimental time scaling for closing returns only. Touch events keep a common barrier.
+  const bandPct = (atr ? (atr / snapshot.price) * 150 : 3) * Math.sqrt(horizon / 5);
   return {
     horizon, referencePrice: snapshot.price, bandPct,
     upperPrice: snapshot.price * (1 + bandPct / 100),
@@ -135,7 +137,8 @@ export function buildPriceActionFacts(
     recentLow, recentHigh, reversalLow: Math.min(...candles.slice(-3).map(bar => bar.low)),
     latestLow: latest.low, latestHigh: latest.high, provisional,
     localHighBreak: latest.close > localTriggerHigh + tolerance,
-    higherLow: latest.low > previous.low && latest.close > previous.high,
+    higherLow: latest.low > previous.low + tolerance && latest.close > previous.high + tolerance
+      && latest.close > latest.open && previous.low > candles.at(-3)!.low,
     supportHeld: event(closest(testLevels.filter(level => previous.close >= level.price
       && latest.low >= level.price - tolerance && latest.low <= level.price + tolerance
       && latest.close > level.price + tolerance && latest.close > latest.open))),
@@ -204,7 +207,9 @@ export function buildTradePlans(snapshot: EvidenceSnapshot, candles: Candle[] = 
     .sort((a, b) => b.price - a.price);
   const targets = snapshot.levels.filter(level => ["resistance", "target"].includes(level.kind)
     && level.strength >= 0.45 && level.price > snapshot.price).sort((a, b) => a.price - b.price);
-  const target = targets[0]; // Never skip an inconvenient nearby obstacle to inflate R/R.
+  // Near weak moving averages are friction, but strong nearby barriers still cap the plan.
+  const target = targets.find(level => level.strength >= 0.65 ||
+    level.price - snapshot.price >= (atr ? atr * 0.5 : snapshot.price * 0.005));
   const anchor = facts?.supportReclaimed ?? facts?.supportHeld;
   const reversalConfirmed = Boolean(anchor || facts?.localHighBreak || facts?.higherLow || supportCandle);
   const noiseFloor = atr ? atr * 0.5 : snapshot.price * 0.005;

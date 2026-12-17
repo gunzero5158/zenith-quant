@@ -63,8 +63,8 @@ export async function fetchTencentMarketData(symbol: string): Promise<TencentMar
   for (const code of candidates) {
     try {
       const [daily, weekly] = await Promise.all([
-        fetchTencentKlines(code, "day", 300),
-        fetchTencentKlines(code, "week", 300),
+        fetchTencentKlines(code, "day", 800),
+        fetchTencentKlines(code, "week", 520),
       ]);
 
       if (daily.candles.length < MIN_REAL_DAILY_CANDLES) {

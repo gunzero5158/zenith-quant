@@ -495,7 +495,7 @@ export default function Home() {
     const config = overrideConfig ?? llmConfig;
     const gemini = overrideGeminiConfig ?? geminiConfig;
     const requestLang = resolveEffectiveLanguage(appLanguage);
-    const modelKey = JSON.stringify([config.provider, config.modelName, config.baseUrl, !!config.apiKey,
+    const modelKey = analysisMode === "rule-only" ? "local" : JSON.stringify([config.provider, config.modelName, config.baseUrl, !!config.apiKey,
       ...(analysisMode === "gemini-decision" ? [gemini.modelName, gemini.baseUrl, !!gemini.apiKey] : [])]);
     const requestKey = `${analysisMode}:${requestedSymbol}:${requestLang}:${modelKey}`;
     if (!isForce && analyzeRequestKeyRef.current === requestKey && analyzeAbortRef.current
@@ -514,7 +514,7 @@ export default function Home() {
           const nowTimestamp = Date.now();
 
           if (cachedData.isMock || cachedObj.modelKey !== modelKey ||
-              (!cachedData.isLLMUsed && (config.apiKey || !useFallback))) {
+              (!cachedData.isLLMUsed && analysisMode !== "rule-only")) {
             removeAnalysisCache(requestedSymbol, analysisMode);
           } else {
             const canReuseCache = isAnalysisCacheReusableByTime(
@@ -573,7 +573,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           symbol: requestedSymbol,
-          llmConfig: config.apiKey ? config : undefined,
+          llmConfig: analysisMode !== "rule-only" && config.apiKey ? config : undefined,
           geminiConfig: analysisMode === "gemini-decision" && gemini.apiKey ? gemini : undefined,
           language: requestLang,
           useFallback,
@@ -613,7 +613,7 @@ export default function Home() {
         saveValidationRecords(mergeValidationRecords(loadValidationRecords(), validationRecords));
       }
 
-      if (data.isMock || (!data.isLLMUsed && config.apiKey)) {
+      if (data.isMock || (!data.isLLMUsed && analysisMode !== "rule-only")) {
         removeAnalysisCache(resolvedSymbol, analysisMode);
       } else {
         writeAnalysisCache(resolvedSymbol, analysisMode, {
@@ -792,7 +792,7 @@ export default function Home() {
 
     const geminiChanged = analysisMode === "gemini-decision" && (geminiConfig.apiKey !== newGeminiConfig.apiKey
       || geminiConfig.modelName !== newGeminiConfig.modelName || geminiConfig.baseUrl !== newGeminiConfig.baseUrl);
-    if (activeSymbol && (modelChanged || prevFallback !== useFallback || geminiChanged)) {
+    if (activeSymbol && analysisMode !== "rule-only" && (modelChanged || prevFallback !== useFallback || geminiChanged)) {
       fetchActiveStockData(true, newConfig, newGeminiConfig);
     }
   };
@@ -949,7 +949,7 @@ export default function Home() {
               style={{
                 ...styles.analysisModeButton,
                 ...(analysisMode === mode
-                  ? mode === "rule-ai"
+                  ? mode === "rule-only"
                     ? styles.ruleModeButtonActive
                     : mode === "ai-native"
                       ? styles.aiModeButtonActive
@@ -957,8 +957,8 @@ export default function Home() {
                   : {}),
               }}
             >
-              {mode === "rule-ai" ? <ListChecks size={15} /> : mode === "ai-native" ? <BrainCircuit size={15} /> : <Zap size={15} />}
-              {mode === "rule-ai" ? t.ruleAiMode : mode === "ai-native" ? t.aiNativeMode : t.geminiAiMode}
+              {mode === "rule-only" ? <ListChecks size={15} /> : mode === "ai-native" ? <BrainCircuit size={15} /> : <Zap size={15} />}
+              {mode === "rule-only" ? t.ruleAiMode : mode === "ai-native" ? t.aiNativeMode : t.geminiAiMode}
             </button>
           ))}
         </div>
@@ -1192,7 +1192,7 @@ export default function Home() {
                         <strong>{scorePresentation.opportunity.kind}</strong>
                         {scorePresentation.opportunity.status && <span className="decision-status">{scorePresentation.opportunity.status}</span>}
                       </div>
-                      <ModelOutlook score={scorePresentation} decision={stockData.geminiDecision} language={effectiveLang} />
+                      {stockData.isLLMUsed ? <ModelOutlook score={scorePresentation} decision={stockData.geminiDecision} language={effectiveLang} /> : <p>{[scorePresentation.opportunity.trend, scorePresentation.opportunity.horizon].filter(Boolean).join(" · ")}</p>}
                     </div>
                   )}
 

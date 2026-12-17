@@ -87,6 +87,7 @@ export interface TrackStats {
   track: ValidationTrack;
   version: string;
   model?: string;
+  questionVersion?: string;
   horizon?: number;
   market?: string;
   total: number;
@@ -181,15 +182,31 @@ export function summarizeGroups(records: ValidationRecord[]): TrackStats[] {
   const groups = new Map<string, ValidationRecord[]>();
   for (const record of records) {
     if (record.schemaVersion !== 2 || !record.forecast) continue;
-    const key = JSON.stringify([record.track, record.trackVersion, record.model ?? "rule", record.forecast.horizon, validationMarket(record.symbol)]);
+    const key = JSON.stringify([record.track, record.trackVersion, record.questionVersion, record.model ?? "rule", record.forecast.horizon, validationMarket(record.symbol)]);
     const group = groups.get(key) ?? [];
     group.push(record);
     groups.set(key, group);
   }
   return [...groups.values()].map(group => {
     const first = group[0];
-    return { ...summarizeTrack(first.track, group, first.trackVersion), model: first.model,
+    return { ...summarizeTrack(first.track, group, first.trackVersion), model: first.model, questionVersion: first.questionVersion,
       horizon: first.forecast?.horizon, market: validationMarket(first.symbol) };
+  });
+}
+
+/** Direction-only projections, never used to count or simulate executions.
+ * v0.9.0 used identical closing bands for both horizons. */
+export function forecastSamples(records: ValidationRecord[]): ValidationRecord[] {
+  return records.flatMap(record => {
+    if (record.track !== "gemini-decision" || !record.forecast) return [];
+    if (!record.forecasts) return [record];
+    const primary = record.forecast;
+    return ([5,10] as const).flatMap(horizon => {
+      const prediction = record.forecasts?.[horizon];
+      if (!prediction) return [];
+      const forecast = prediction.event ?? { ...primary, horizon };
+      return [{ ...record, forecast, outlook: prediction.choice, outlookProbabilities: prediction.probabilities }];
+    });
   });
 }
 

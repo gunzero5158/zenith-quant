@@ -1,3 +1,4 @@
+import { modelLevels } from "./modelLevels";
 import { Candle } from "./indicators";
 import { EvidenceSnapshot } from "./evidence";
 import type { GeminiDecision } from "./geminiDecision";
@@ -61,7 +62,7 @@ export function buildGeminiReportPrompt(input: GeminiReportPromptInput): string 
     currencySymbol: input.currencySymbol,
     immutableDecision: decision,
     immutableFacts: {
-      snapshot: { ...objectiveSnapshot, items, dataQuality },
+      snapshot: { ...objectiveSnapshot, levels:modelLevels(input.snapshot), items, dataQuality },
       recentDailyCandles: input.dailyCandles.slice(-20).map(candleSummary),
       recentWeeklyCandles: input.weeklyCandles.slice(-12).map(candleSummary),
     },
@@ -76,6 +77,7 @@ ${REPORT_CONSISTENCY_CONTRACT}
 - A decision model (Gemini) has already made every judgment in immutableDecision: the declared forecast event with probabilities, 0-5 entry attractiveness, opportunity status, actions, stop trigger, and stop/target prices. A weak current trend can coexist with a short rebound opportunity; do not confuse the horizons.
 - Your job is to explain those decisions with the supplied evidence so that a reader understands why they are reasonable, what would confirm them, and what would invalidate them.
 - Never change, soften, or contradict a decision. If the evidence contains a meaningful counter-argument, present it as a risk or as a condition that would change the view, not as a different conclusion.
+- selectedPath is the first boundary expected to be touched: early/later = upper target first in the first/second part of the horizon, lower = stop first, neither = unresolved. For exitBySession explain the early target, time exit, failure condition and why the terminal decline forecast is compatible with a tactical trade. Never advise holding it through that decline. Touch questions use touchBarrier, close forecasts use each event.
 - Explain the 5- and 10-session close forecasts separately from intraperiod touches. Use currentTrend for the background. The selected plan governs actions. Scenario estimates can coexist and must never be tallied.
 - outlookProbabilities and confidence are model outputs, not validated trading win rates. The forecast horizon and price boundaries are in immutableDecision.forecast. An even split means low conviction; high disagreement is not itself a bullish signal.
 
@@ -148,6 +150,7 @@ export function mergeGeminiDecisionWithReport(
       selectedPlanId: null,
       opportunityKind: decision.opportunityKind,
       horizon: decision.forecast.horizon,
+      exitBySession: decision.exitBySession,
       riskPlan: { stop: decision.stop, target: decision.target },
       reasons: report.reasons,
     },

@@ -164,6 +164,18 @@ describe("opportunity decisions", () => {
   });
 });
 
+it("ignores trivial EMA friction but respects a nearby structural barrier",()=>{
+  const input=snapshot();
+  input.levels.push({kind:"resistance",source:"ema",price:99.1,strength:0.55});
+  expect(buildTradePlans(input)[0].target).toBe(110);
+  input.levels.push({kind:"resistance",source:"horizontal",price:99.2,strength:0.8});
+  expect(buildTradePlans(input)[0].target).toBe(99.2);
+});
+it("does not confirm an isolated green bar following lower lows",()=>{
+  const bars=[...reboundBars.slice(0,3),candle(4,96,100,95.6,99)];
+  expect(buildPriceActionFacts(bars,[],2,true)?.higherLow).toBe(false);
+});
+
 describe("price events use historical anchors", () => {
   it("retains the actual three-bar trigger instead of substituting yesterday's high", () => {
     const bars = [...reboundBars.slice(0, 3), candle(4, 96, 103, 95, 102)];
