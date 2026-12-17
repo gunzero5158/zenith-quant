@@ -78,7 +78,6 @@ export default function WelcomeScreen({
       ...styles.welcomeContainer,
       backgroundColor: "#0b1018",
       padding: "32px 20px 40px",
-      overflowY: "auto",
     }}>
       <style>{`
         .search-input-glow {

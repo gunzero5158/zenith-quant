@@ -66,6 +66,64 @@
   .decision-card, .decision-score, .decision-opportunity { grid-column: 1; padding: 14px; }
 }
 
+/* Sponsored Adsterra Containers (mirrored from Rooftop ETF Flow) */
+.ad-slot-wrap {
+  width: 100%;
+  flex-shrink: 0;
+  padding: 12px 20px;
+  background: var(--background-bg);
+}
+
+.ad-slot-wrap-top {
+  border-bottom: 1px solid rgba(38, 50, 68, 0.65);
+}
+
+.ad-slot-wrap-bottom {
+  border-top: 1px solid rgba(38, 50, 68, 0.65);
+}
+
+.ad-slot {
+  width: min(100%, 1440px);
+  margin: 0 auto;
+  background: rgba(17, 24, 34, 0.72);
+  border: 1px solid rgba(38, 50, 68, 0.75);
+  border-radius: 10px;
+  padding: 8px 12px 10px;
+  overflow: hidden;
+}
+
+.ad-slot-label {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ad-banner-frame {
+  width: 100%;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.ad-banner-iframe {
+  width: 728px;
+  height: 90px;
+  border: none;
+  display: block;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
 /* Reset & Base Styles */
 * {
   box-sizing: border-box;
@@ -463,6 +521,10 @@ button {
     width: 100%;
     align-items: flex-start !important;
     flex-direction: column;
+  }
+
+  .ad-slot-wrap {
+    padding: 8px 10px;
   }
 
   .apimax-footer {

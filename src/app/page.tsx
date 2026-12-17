@@ -8,6 +8,7 @@ import SettingsModal from "@/components/SettingsModal";
 import MarkdownBlock from "@/components/MarkdownBlock";
 import WelcomeScreen from "@/components/WelcomeScreen";
 import PromoFooter from "@/components/PromoFooter";
+import AdSlot from "@/components/AdSlot";
 import ModelOutlook from "@/components/ModelOutlook";
 import { LLMConfig } from "@/lib/analysis/llmProxy";
 import { formatMarketPrice, getMarketCurrencySymbol, normalizeManualSymbolInput } from "@/lib/analysis/market";
@@ -1107,10 +1108,12 @@ export default function Home() {
 
         {/* Center/Right Main Content Area */}
         <main className="app-main" style={styles.main}>
-          {loading ? (
-            <LoadingOverlay key={activeSymbol} symbol={activeSymbol} effectiveLang={effectiveLang} />
-          ) : stockData ? (
-            <div className="dashboard-grid" style={styles.dashboardGrid}>
+          <AdSlot position="top" effectiveLang={effectiveLang} />
+          <div style={styles.mainContent}>
+            {loading ? (
+              <LoadingOverlay key={activeSymbol} symbol={activeSymbol} effectiveLang={effectiveLang} />
+            ) : stockData ? (
+              <div className="dashboard-grid" style={styles.dashboardGrid}>
               <div className="dashboard-top" style={styles.topRow}>
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                   <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
@@ -1346,7 +1349,9 @@ export default function Home() {
               onAnalysisModeChange={setAnalysisMode}
               onSelectSymbol={handleSelectSymbol}
             />
-          )}
+            )}
+          </div>
+          <AdSlot position="bottom" effectiveLang={effectiveLang} />
         </main>
 
       </div>

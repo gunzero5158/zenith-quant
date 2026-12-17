@@ -294,18 +294,24 @@ export const styles: Record<string, CSSProperties> = {
     position: "relative",
     minHeight: 0,
   },
+  mainContent: {
+    flex: "1 0 auto",
+    display: "flex",
+    flexDirection: "column",
+    position: "relative",
+  },
   welcomeContainer: {
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "flex-start",
-    height: "100%",
+    flex: "1 0 auto",
     backgroundColor: "#0b1018",
   },
   dashboardGrid: {
     display: "flex",
     flexDirection: "column",
-    minHeight: "100%",
+    flex: "1 0 auto",
   },
   topRow: {
     backgroundColor: "#1c2030",
